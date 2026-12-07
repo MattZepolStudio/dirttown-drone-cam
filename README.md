@@ -4,7 +4,9 @@
 
 A camera drone for Dirt Town's camera tool, with realistic flight physics, a stabilized mode and an FPV mode. It shows the game's own panel style and follows the game language.
 
-<!-- Screenshots: put images in docs/ and add them here, e.g. ![Drone panel](docs/panel.png) -->
+![Drone Cam](docs/banner.jpg)
+
+<!-- More screenshots: put images in docs/ and add them here, e.g. ![Drone panel](docs/panel.png) -->
 
 ---
 

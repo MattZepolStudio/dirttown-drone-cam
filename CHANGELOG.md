@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.0
+
+- Also works with veilednet's **Dirt Town Mod Loader** 2.0.3 or later, through its `HookCall` API. Drop the `-DirtTownModLoader.zip` into `Dirt Town\mods\`.
+- The release now has one zip per loader. The drone itself doesn't change.
+
 ## 1.2.1 — first public release
 
 For Dirt Town Steam build 27184849, with RaresKeY mod loader v0.4.0 or later.

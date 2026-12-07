@@ -25,13 +25,14 @@
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
-#include "dt_mod_api.h"
+#include "dt_mod_api.h"     // loader RaresKeY (dt_mod_init)
+#include "modloader.h"     // DirtTownModLoader de veilednet, 2.0.3+ (MLBind / HookCall)
 #include "lang.h"
 
 namespace {
 
 constexpr char kTag[] = "drone-cam";
-constexpr char kVersion[] = "1.2.1";
+constexpr char kVersion[] = "1.3.0";
 constexpr char kSha27184849[] = "7de2c8575898322ab337147cba25dfff372b83295862123b93fe945a0c8ca140";
 
 // --- Interface ImGui de secours + clavier (ingame-control) ---
@@ -103,7 +104,10 @@ using TranslateFn = const char* (*)(const char*);
 using RowColorFn = void (*)(void*, const char*, const char*, uint8_t, const char*, uint16_t, ChipVec*);
 using RowGreyFn = void (*)(void*, const char*, const char*, const char*, uint16_t, ChipVec*);
 
-const DtHostApi* g_api = nullptr;
+const DtHostApi* g_api = nullptr;   // loader RaresKeY
+const MLApi* g_ml = nullptr;        // loader veilednet
+constexpr char kMlName[] = "drone_cam";   // nom du dossier du mod chez veilednet (mods\drone_cam)
+uint8_t* g_base = nullptr;          // dirttown.exe en memoire
 HANDLE g_log = INVALID_HANDLE_VALUE;
 
 int16_t (* const* async_key_state)(int32_t);
@@ -151,6 +155,7 @@ void Log(uint32_t level, const char* fmt, ...)
     _vsnprintf_s(buf, sizeof(buf), _TRUNCATE, fmt, args);
     va_end(args);
     if (g_api && g_api->log) g_api->log(level, kTag, buf);
+    else if (g_ml) g_ml->Log(kMlName, "%s", buf);
     if (g_log != INVALID_HANDLE_VALUE) {
         static const char* lv[] = {"INFO ", "WARN ", "ERROR"};
         char line[600];
@@ -172,16 +177,22 @@ void OpenOwnLog(const char* mod_dir)
 }
 
 template<typename T>
-T Resolve(uint32_t rva) { return reinterpret_cast<T>(g_api->resolve_rva(rva)); }
+T Resolve(uint32_t rva) { return reinterpret_cast<T>(g_base + rva); }
+
+// Accroche d'un appel E8 du jeu, par le loader present (les deux verifient les octets).
+bool HostHook(uint32_t site, uint32_t target, void* fn, void** orig)
+{
+    if (g_api) return g_api->hook_call(site, target, fn, orig) == DT_MOD_OK;
+    if (g_ml) return g_ml->HookCall(kMlName, site, target, fn, orig) != 0;
+    return false;
+}
 
 template<typename T>
 bool Hook(uint32_t site, uint32_t target, T replacement, T* chain, const char* what)
 {
-    const uint32_t r = g_api->hook_call(site, target, reinterpret_cast<void*>(replacement),
-                                        reinterpret_cast<void**>(chain));
-    Log(r == DT_MOD_OK ? DT_LOG_INFO : DT_LOG_ERROR, "accroche %s (%06X) : %s (code %u)",
-        what, site, r == DT_MOD_OK ? "ok" : "refusee", r);
-    return r == DT_MOD_OK;
+    const bool ok = HostHook(site, target, reinterpret_cast<void*>(replacement), reinterpret_cast<void**>(chain));
+    Log(ok ? DT_LOG_INFO : DT_LOG_ERROR, "accroche %s (%06X) : %s", what, site, ok ? "ok" : "refusee");
+    return ok;
 }
 
 // --- Langue ---
@@ -900,24 +911,19 @@ void RenderHook()
     render_chain[Site]();
 }
 
-} // namespace
-
-extern "C" __declspec(dllexport) uint32_t dt_mod_init(const DtHostApi* api)
+// Build 27184849 : en-tete PE de dirttown.exe (pour le loader veilednet, qui ne donne pas le SHA-256).
+bool IsSupportedBuildInMemory()
 {
-    if (!api || api->api_version != DT_HOST_API_VERSION || !api->log || !api->hook_call)
-        return DT_MOD_ERR_INVALID_ARG;
-    g_api = api;
-    OpenOwnLog(api->mod_dir);
-    QueryPerformanceFrequency(&g_freq);
-    LoadGameLanguage();
+    const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(g_base);
+    if (dos->e_magic != IMAGE_DOS_SIGNATURE) return false;
+    const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(g_base + dos->e_lfanew);
+    return nt->Signature == IMAGE_NT_SIGNATURE && nt->FileHeader.TimeDateStamp == 0x6B157F54u &&
+           nt->OptionalHeader.SizeOfImage == 0x27F5000u && nt->OptionalHeader.CheckSum == 0x1EFAAD3u;
+}
 
-    Log(DT_LOG_INFO, "Drone Cam %s charge (build %s)", kVersion, api->build_id ? api->build_id : "?");
-
-    if (!api->exe_sha256 || strcmp(api->exe_sha256, kSha27184849) != 0) {
-        Log(DT_LOG_WARN, "build non supporte, plugin desactive");
-        return DT_MOD_ERR_UNSUPPORTED_BUILD;
-    }
-
+// Partie commune aux deux loaders : adresses + accroches. false = rien n'est actif.
+bool Start()
+{
     async_key_state = Resolve<decltype(async_key_state)>(kAsyncKeyStateIat);
     available     = Resolve<decltype(available)>(kAvailable);
     font_size     = Resolve<decltype(font_size)>(kFontSize);
@@ -933,11 +939,10 @@ extern "C" __declspec(dllexport) uint32_t dt_mod_init(const DtHostApi* api)
 
     constexpr void (*rhooks[])() = {RenderHook<0>, RenderHook<1>, RenderHook<2>, RenderHook<3>};
     for (size_t i = 0; i < 4; ++i) {
-        const uint32_t r = api->hook_call(kRenderSites[i], kStockRender,
-            reinterpret_cast<void*>(rhooks[i]), reinterpret_cast<void**>(&render_chain[i]));
-        if (r != DT_MOD_OK) {
-            Log(DT_LOG_ERROR, "accroche du rendu %u refusee (code %u)", (unsigned)i, r);
-            return r;
+        if (!HostHook(kRenderSites[i], kStockRender, reinterpret_cast<void*>(rhooks[i]),
+                      reinterpret_cast<void**>(&render_chain[i]))) {
+            Log(DT_LOG_ERROR, "accroche du rendu %u refusee", (unsigned)i);
+            return false;
         }
     }
     g_ready = true;
@@ -955,7 +960,60 @@ extern "C" __declspec(dllexport) uint32_t dt_mod_init(const DtHostApi* api)
         Log(DT_LOG_WARN, "panneau de l'appareil photo non accroche : fenetre de secours");
 
     Log(DT_LOG_INFO, "pret : appareil photo en main, puis F7");
-    return DT_MOD_OK;
+    return true;
 }
 
-BOOL WINAPI DllMain(HINSTANCE, DWORD, LPVOID) { return TRUE; }
+void CommonInit(const char* mod_dir)
+{
+    g_base = reinterpret_cast<uint8_t*>(GetModuleHandleW(nullptr));
+    OpenOwnLog(mod_dir);
+    QueryPerformanceFrequency(&g_freq);
+    LoadGameLanguage();
+}
+
+} // namespace
+
+// --- Loader RaresKeY : appelle dt_mod_init ---
+extern "C" __declspec(dllexport) uint32_t dt_mod_init(const DtHostApi* api)
+{
+    if (!api || api->api_version != DT_HOST_API_VERSION || !api->log || !api->hook_call)
+        return DT_MOD_ERR_INVALID_ARG;
+    if (g_ml) return DT_MOD_OK;   // deja demarre par l'autre loader
+    g_api = api;
+    CommonInit(api->mod_dir);
+    Log(DT_LOG_INFO, "Drone Cam %s charge par le loader RaresKeY (build %s)", kVersion,
+        api->build_id ? api->build_id : "?");
+    if (!api->exe_sha256 || strcmp(api->exe_sha256, kSha27184849) != 0) {
+        Log(DT_LOG_WARN, "build non supporte, plugin desactive");
+        return DT_MOD_ERR_UNSUPPORTED_BUILD;
+    }
+    return Start() ? DT_MOD_OK : DT_MOD_ERR_UNSUPPORTED_BUILD;
+}
+
+// --- Loader veilednet (DirtTownModLoader 2.0.3+) : rien n'est appele, on se lie dans DllMain ---
+// (sous le loader RaresKeY, MLBind ne trouve pas ModLoaderApi et ne fait rien)
+BOOL WINAPI DllMain(HINSTANCE self, DWORD why, LPVOID)
+{
+    if (why != DLL_PROCESS_ATTACH) return TRUE;
+    DisableThreadLibraryCalls(self);
+    const MLApi* ml = MLBind();
+    if (!ml) return TRUE;
+    if (ml->version < 2) {
+        ml->Log(kMlName, "Drone Cam needs Dirt Town Mod Loader 2.0.3 or newer (HookCall)");
+        return TRUE;
+    }
+    g_ml = ml;
+    char dir[MAX_PATH];
+    DWORD n = GetModuleFileNameA(self, dir, MAX_PATH);
+    while (n && dir[n - 1] != '\\' && dir[n - 1] != '/') --n;
+    dir[n ? n - 1 : 0] = 0;
+    CommonInit(dir);
+    Log(DT_LOG_INFO, "Drone Cam %s charge par Dirt Town Mod Loader %s", kVersion,
+        ml->loader_version ? ml->loader_version : "?");
+    if (!IsSupportedBuildInMemory()) {
+        Log(DT_LOG_WARN, "build du jeu non supporte (27184849 attendu), plugin desactive");
+        return TRUE;
+    }
+    Start();
+    return TRUE;
+}

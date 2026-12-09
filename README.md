@@ -18,6 +18,7 @@ A camera drone for Dirt Town's camera tool, with realistic flight physics, a sta
 - **Stabilized mode** (default) flies like a camera drone. It accelerates and brakes smoothly, banks into its moves, drifts in light gusts of wind and holds its position.
 - **FPV mode** (acro) flies like a racing drone. Thrust follows the drone's tilt, you manage gravity yourself, and flips are possible.
 - The camera panel turns into a **DRONE** panel in the game's own style. It shows altitude, ground level, height above ground and speed. Green status rows show the active mode and fast mode.
+- **Photos from the drone**: RB or P saves what the drone sees, like the game's own camera, into `Pictures\Dirt Town`. The character doesn't move, and a game notification confirms each photo.
 - The drone never goes below the ground.
 - Works with **keyboard and mouse** and with an **Xbox controller**.
 - Text in 14 languages, following the game's language setting.
@@ -50,6 +51,7 @@ Hold the camera (slot 8), then:
 |---|---|---|
 | Launch / land the drone | **F7** | **L3 + R3** (click both sticks) |
 | Switch stabilized ↔ FPV | **F6** | **View** |
+| Take a photo | **P** | **RB** |
 | Hide / show HUD (the game's own toggle) | **H** | **D-pad up** |
 
 **Stabilized mode**
@@ -110,6 +112,7 @@ Drone Cam is a fan-made mod. It isn't affiliated with or endorsed by the develop
 - **Mode stabilisé** (par défaut), comme un drone photo. Il accélère et freine en douceur, s'incline dans ses déplacements, dérive un peu avec le vent et tient sa position.
 - **Mode FPV** (acro), comme un drone de course. La poussée suit l'inclinaison du drone, tu gères toi-même la gravité, et les flips sont possibles.
 - Le panneau de l'appareil photo devient un panneau **DRONE**, dans le style du jeu. Il affiche l'altitude, le niveau du sol, la hauteur au-dessus du sol et la vitesse. Des lignes vertes indiquent le mode actif et le mode rapide.
+- **Photos depuis le drone** : RB ou P enregistre ce que voit le drone, comme l'appareil photo du jeu, dans `Images\Dirt Town`. Le personnage ne bouge pas, et une notification du jeu confirme chaque photo.
 - Le drone ne passe jamais sous le sol.
 - Fonctionne au **clavier et à la souris** et à la **manette Xbox**.
 - Textes en 14 langues, selon la langue choisie dans le jeu.
@@ -142,6 +145,7 @@ Appareil photo en main (emplacement 8), puis :
 |---|---|---|
 | Faire décoller / ranger le drone | **F7** | **L3 + R3** (clic des deux joysticks) |
 | Passer de stabilisé à FPV et inversement | **F6** | **View** |
+| Prendre une photo | **P** | **RB** |
 | Cacher / afficher le HUD (commande du jeu) | **H** | **Croix haut** |
 
 **Mode stabilisé**

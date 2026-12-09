@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.0
+
+- **Photos from the drone.** RB (controller) or P (keyboard) saves the drone's view as a game photo in `Pictures\Dirt Town`, with the game's own file name.
+- The camera isn't raised, so the character doesn't move and there's no shutter effect. A game notification ("Drone photo saved") confirms each photo, and the new PHOTO row of the DRONE panel turns green for a moment.
+- LB and RB no longer switch tools while the drone flies.
+- If you raise the camera by hand during the flight (right mouse button), the view now stays on the drone.
+
 ## 1.3.0
 
 - Also works with veilednet's **Dirt Town Mod Loader** 2.0.3 or later, through its `HookCall` API. Drop the `-DirtTownModLoader.zip` into `Dirt Town\mods\`.

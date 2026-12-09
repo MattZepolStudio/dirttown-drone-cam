@@ -4,6 +4,7 @@
 // Utilisation (detail des commandes : README.md) :
 // - Sortir l'appareil photo (outil 8), puis F7 / L3+R3 : le drone decolle ; idem pour le ranger.
 // - F6 / View : mode stabilise (drone photo) <-> FPV (acro). H / croix haut : HUD du jeu.
+// - P / RB : photo de la vue du drone, enregistree par le jeu comme ses propres photos.
 // - Pendant le vol, les touches et boutons du drone sont retires au jeu : le personnage
 //   reste immobile. Le drone reste au-dessus du sol.
 // - Pendant le vol, le panneau CAMERA du jeu devient DRONE (meme style que les outils).
@@ -25,6 +26,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
+#include <intrin.h>
 #include "dt_mod_api.h"     // loader RaresKeY (dt_mod_init)
 #include "modloader.h"     // DirtTownModLoader de veilednet, 2.0.3+ (MLBind / HookCall)
 #include "lang.h"
@@ -32,7 +34,7 @@
 namespace {
 
 constexpr char kTag[] = "drone-cam";
-constexpr char kVersion[] = "1.3.0";
+constexpr char kVersion[] = "1.4.0";
 constexpr char kSha27184849[] = "7de2c8575898322ab337147cba25dfff372b83295862123b93fe945a0c8ca140";
 
 // --- Interface ImGui de secours + clavier (ingame-control) ---
@@ -293,7 +295,8 @@ void SetChip(Chip& c, const char* key, const char* action)
 constexpr UINT kScFwd = 0x11, kScLeft = 0x1E, kScBack = 0x1F, kScRight = 0x20;
 constexpr UINT kScUp = 0x39, kScDown = 0x1D;
 constexpr UINT kScYawL = 0x10, kScYawR = 0x12;   // FPV : A/E en AZERTY, Q/E en QWERTY
-constexpr UINT kBlockedSc[] = {kScFwd, kScLeft, kScBack, kScRight, kScUp, kScDown, kScYawL, kScYawR};
+constexpr UINT kScPhoto = 0x19;                  // P (meme place en AZERTY et QWERTY)
+constexpr UINT kBlockedSc[] = {kScFwd, kScLeft, kScBack, kScRight, kScUp, kScDown, kScYawL, kScYawR, kScPhoto};
 
 bool KeySc(UINT sc) { return Key(int(MapVirtualKeyW(sc, MAPVK_VSC_TO_VK))); }
 
@@ -428,7 +431,10 @@ constexpr WORD kPadLeft  = 0x0004;   // croix gauche/droite : changent d'outil
 constexpr WORD kPadRight = 0x0008;
 constexpr WORD kPadView  = 0x0020;   // View : change le mode de vol
 constexpr WORD kPadA     = 0x1000;   // A : saut du personnage
-constexpr WORD kPadDroneButtons = kPadL3 | kPadR3 | kPadA | kPadB | kPadY | kPadLeft | kPadRight | kPadView | kPadUp;
+constexpr WORD kPadLB    = 0x0100;   // LB/RB : changent d'outil ; RB = photo du drone
+constexpr WORD kPadRB    = 0x0200;
+constexpr WORD kPadDroneButtons = kPadL3 | kPadR3 | kPadA | kPadB | kPadY | kPadLeft | kPadRight | kPadView | kPadUp |
+                                  kPadLB | kPadRB;
 constexpr float kStickDeadZone = 0.20f;
 
 using XInputGetStateFn = DWORD (WINAPI*)(DWORD, PadState*);
@@ -463,6 +469,168 @@ DWORD WINAPI PadGetState(DWORD index, PadState* s)
         s->packet ^= 0x80000000u;   // SDL ignore un paquet inchange : on le marque comme nouveau
     }
     return r;
+}
+
+// --- Appareil photo du jeu (lecture seule) ---
+// Joueur local, comme 0xCAE950 : vec [monde+0x14EE0, +0x14EE8], indice [monde+0x153B4] + [monde+0x14E10].
+void* g_world = nullptr;   // memorise par PlayCamHook
+
+uint8_t* LocalPlayer(void* world)
+{
+    if (!world) return nullptr;
+    auto* w = static_cast<uint8_t*>(world);
+    __try {
+        uint8_t** begin = *reinterpret_cast<uint8_t***>(w + 0x14EE0);
+        uint8_t** end = *reinterpret_cast<uint8_t***>(w + 0x14EE8);
+        if (!begin || end <= begin) return nullptr;
+        const int64_t i = int64_t(*reinterpret_cast<int32_t*>(w + 0x153B4)) + *reinterpret_cast<int64_t*>(w + 0x14E10);
+        if (i < 0 || i >= end - begin) return nullptr;
+        return begin[i];
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+}
+
+int CameraState(void* world)   // 0 range .. 4 leve .. 7 declenchement ; -1 inconnu
+{
+    uint8_t* p = LocalPlayer(world);
+    if (!p) return -1;
+    __try {
+        const int s = *reinterpret_cast<int32_t*>(p + 0x1688);
+        return (s >= 0 && s <= 7) ? s : -1;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+}
+
+// --- Photo depuis le drone (RB / P) ---
+// La boucle principale du jeu (0x7C18B0) garde l'appareil photo dans sa pile :
+//   rsp+0xA3E  appareil en main ;
+//   rsp+0x1880 lambda du declencheur 0x7AD4E0 (A / clic gauche, appelee en 0x7B334A et 0x7D31E0).
+// PlayCamHook est appele par cette boucle (0x7C9336) : on retrouve sa pile par l'adresse de retour.
+// Le declencheur prepare le fichier (0x6494A0 dossier, 0x7ABC60 nom, 0x796FC0 range le chemin dans
+// l[3]) puis anime l'appareil (Shutter). On ne fait que la premiere partie : le jeu enregistre l'image
+// affichee, sans lever l'appareil ni animer le personnage, et sans l'effet de declencheur.
+constexpr uint32_t kMainRet      = 0x7C933Bu;   // retour de l'appel 0x7C9336
+constexpr uint32_t kPhotoFolder  = 0x6494A0u;   // const void* Dossier()
+constexpr uint32_t kPhotoName    = 0x7ABC60u;   // Nom(std::string* sortie, l[6], dossier)
+constexpr uint32_t kStrMove      = 0x796FC0u;   // std::string::operator=(std::string&&)
+constexpr uint32_t kFree         = 0x1B43BE0u;  // operator delete(p, taille)
+constexpr size_t   kOffCamOn     = 0xA3E;
+constexpr size_t   kOffShootCtx  = 0x1880;
+
+uint8_t* g_main_rsp = nullptr;   // pile de la boucle principale (validee a chaque image)
+bool g_photo_request = false;
+bool g_photo_down = false;
+ULONGLONG g_photo_flash = 0;
+
+// La lambda du declencheur capture {&rsp+0xA3E, monde} : verification de la pile trouvee.
+bool CheckMainFrame(uint8_t* rsp, void* world)
+{
+    __try {
+        auto** l = reinterpret_cast<void***>(rsp + kOffShootCtx);
+        void** cap = l[2];
+        return cap && cap[0] == rsp + kOffCamOn && cap[1] == world;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+uint8_t* FindMainFrame(void** ret_slot, void* world)
+{
+    void* const want = g_base + kMainRet;
+    for (int i = 0; i < 64; ++i)   // l'accroche du loader peut passer par un relais
+        if (ret_slot[i] == want) {
+            auto* rsp = reinterpret_cast<uint8_t*>(ret_slot + i + 1);
+            if (CheckMainFrame(rsp, world)) return rsp;
+        }
+    return nullptr;
+}
+
+// Appareil leve a la main en vol (clic droit) : juste apres PlayCamHook, la boucle (0x7C93C8) ramene
+// la camera sur l'oeil du personnage, puis l'oriente avec LookAt(cam, cible) en 0x7C959C (0xB8DE0).
+// Pendant le vol, on remet a la place la position et l'orientation du drone (le zoom du jeu reste).
+constexpr uint32_t kLookAtSite = 0x7C959Cu;
+constexpr uint32_t kLookAt     = 0xB8DE0u;
+using LookAtFn = void (*)(Cam*, const double*);
+LookAtFn look_at_chain = nullptr;
+
+void LookAtHook(Cam* cam, const double* target)
+{
+    if (!g_flying || !cam) {
+        look_at_chain(cam, target);
+        return;
+    }
+    cam->x = g_dx; cam->y = g_dy; cam->z = g_dz;
+    cam->yaw = g_last_cam.yaw;
+    cam->pitch = g_last_cam.pitch;
+    cam->roll = g_last_cam.roll;
+    // Point vise (cam+0x80, ecrit par la boucle juste avant) : devant le drone.
+    auto* aim = reinterpret_cast<double*>(reinterpret_cast<uint8_t*>(cam) + 0x80);
+    const float sy = sinf(cam->yaw), cy = cosf(cam->yaw), sp = sinf(cam->pitch), cp = cosf(cam->pitch);
+    aim[0] = g_dx + sy * cp;
+    aim[1] = g_dy + sp;
+    aim[2] = g_dz - cy * cp;
+}
+
+// Chemin de la prochaine photo, comme le declencheur 0x7AD4E0 (branche "photo").
+bool QueueStill(void** l)
+{
+    __try {
+        const auto* pending = static_cast<const GameStr*>(l[3]);
+        if (pending->len != 0 || *static_cast<const uint8_t*>(l[4]) != 0) return false;   // photo en cours
+        const void* folder = reinterpret_cast<const void* (*)()>(g_base + kPhotoFolder)();
+        GameStr s{};
+        reinterpret_cast<void (*)(GameStr*, void*, const void*)>(g_base + kPhotoName)(&s, l[6], folder);
+        reinterpret_cast<void (*)(void*, GameStr*)>(g_base + kStrMove)(l[3], &s);
+        if (s.p != s.buf) {
+            uint64_t cap;
+            memcpy(&cap, s.buf, sizeof(cap));
+            reinterpret_cast<void (*)(void*, uint64_t)>(g_base + kFree)(s.p, cap + 1);
+        }
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// Une fois par image, depuis PlayCamHook (fil principal, dans la boucle du jeu).
+// Photo pas encore capturee : le chemin en attente (l[3]) n'est pas encore vide.
+bool PhotoPending(void** l)
+{
+    __try {
+        return static_cast<const GameStr*>(l[3])->len != 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+int g_photo_wait = 0;   // > 0 : notification a montrer une fois la capture faite
+
+void PhotoStep()
+{
+    uint8_t* rsp = g_main_rsp;
+    // La notification attend la capture, puis 3 images de plus : elle ne doit pas etre sur la photo.
+    if (g_photo_wait > 0 && rsp) {
+        if (PhotoPending(reinterpret_cast<void**>(rsp + kOffShootCtx))) {
+            g_photo_wait = 4;
+        } else if (--g_photo_wait == 0) {
+            g_photo_flash = GetTickCount64();
+        }
+    }
+    if (!g_photo_request) return;
+    g_photo_request = false;
+    if (!rsp || !rsp[kOffCamOn]) {
+        Log(DT_LOG_WARN, "photo impossible : appareil photo du jeu introuvable");
+        return;
+    }
+    if (QueueStill(reinterpret_cast<void**>(rsp + kOffShootCtx))) {
+        g_photo_flash = 0;   // une notification encore affichee ne doit pas etre capturee
+        g_photo_wait = 4;
+        Log(DT_LOG_INFO, "photo prise depuis le drone");
+    } else {
+        Log(DT_LOG_WARN, "photo refusee (une autre photo est en cours ?)");
+    }
 }
 
 // SDL peut (re)charger XInput a tout moment : on verifie a chaque image.
@@ -695,6 +863,8 @@ void FpvCamera(Cam* cam)
 uint64_t PlayCamHook(void* world, void* input, Cam* cam, void* a4, float a5, void* a6, int a7)
 {
     const uint64_t r = play_cam_chain(world, input, cam, a4, a5, a6, a7);
+    g_world = world;
+    g_main_rsp = FindMainFrame(static_cast<void**>(_AddressOfReturnAddress()), world);
     if (!cam) return r;
     ++g_cam_calls;
 
@@ -749,6 +919,7 @@ uint64_t PlayCamHook(void* world, void* input, Cam* cam, void* a4, float a5, voi
             const float side = g_tilt.x * cy + g_tilt.z * sy;   // acceleration vers la droite
             cam->roll = -0.12f * atanf(side / kG);
         }
+        PhotoStep();
     }
     g_last_cam = *cam;
     return r;
@@ -829,6 +1000,9 @@ void RowHideHook(void* ctx, const char* id, const char* label, const char* value
     d.Set(2);
     SetChip(e.items[0], pad ? "View" : "F6", t->act_mode); e.Set(1);
     SetChip(f.items[0], pad ? "View" : "F6", t->act_mode); f.Set(1);
+    ChipList ph;
+    SetChip(ph.items[0], pad ? "RB" : "P", t->act_photo); ph.Set(1);
+    const bool flash = g_photo_flash && GetTickCount64() - g_photo_flash < 1500;
 
     // Lignes grises : mesures. Lignes d'etat : vertes si actives (comme AUTO des engins).
     row_hide_chain(ctx, "##drone_alt", t->altitude, alt, 0, &a.vec);
@@ -842,6 +1016,7 @@ void RowHideHook(void* ctx, const char* id, const char* label, const char* value
     if (!g_fpv)
         row_color_chain[0](ctx, "##drone_fast", t->fast, uint8_t(g_fast), g_fast ? t->on : t->off, 0,
                            &c.vec);
+    row_color_chain[0](ctx, "##drone_photo", t->photo, uint8_t(flash), flash ? t->saved : "-", 0, &ph.vec);
 }
 
 // --- Fenetre de secours (si le panneau de l'appareil photo n'a pas pu etre accroche) ---
@@ -861,6 +1036,31 @@ void DrawFallbackPanel()
     const float unit = font_size();
     header(g_lang->title, available().x, text, 0, unit * 1.2f, 4);
     end_card(card);
+    end_window();
+}
+
+// Notification apres une photo : petite carte en haut de l'ecran, style du jeu (les toasts du jeu
+// ne s'affichent pas en mode photo). ImGui du jeu : 0x17D8D20 GetIO (taille de l'ecran en +8),
+// 0x17DC790 SetNextWindowPos(pos, cond, pivot), comme 0x12D8120.
+constexpr uint32_t kGetIO         = 0x17D8D20u;
+constexpr uint32_t kSetNextWinPos = 0x17DC790u;
+constexpr uint32_t kToastFlags    = 0xE7u | 0x200u | 0x1000u | 0x30000u;   // + pas de souris/focus/nav
+constexpr ULONGLONG kToastMs      = 2000;
+
+void DrawPhotoToast()
+{
+    if (!g_photo_flash || GetTickCount64() - g_photo_flash > kToastMs) return;
+    const auto* io = reinterpret_cast<const uint8_t*>(reinterpret_cast<void* (*)()>(g_base + kGetIO)());
+    const Point screen = *reinterpret_cast<const Point*>(io + 8);
+    const Point pos{screen.x * 0.5f, screen.y * 0.08f}, pivot{0.5f, 0.0f};
+    reinterpret_cast<void (*)(const Point*, int, const Point*)>(g_base + kSetNextWinPos)(&pos, 1, &pivot);
+    if (begin_window("##dt_drone_photo", nullptr, kToastFlags)) {
+        alignas(16) unsigned char card[64]{};
+        begin_card(card, 0, 0.6f, 1, 0);
+        const float unit = font_size();
+        header(g_lang->photo, unit * 16.0f, g_lang->toast, 0, unit * 1.2f, 4);
+        end_card(card);
+    }
     end_window();
 }
 
@@ -894,6 +1094,10 @@ void RenderHook()
         const bool mode = Key(VK_F6) || (g_pad_ok && (g_pad.buttons & kPadView));
         if (mode && !g_mode_down && g_deployed) g_fpv_request = !g_fpv_request;
         g_mode_down = mode;
+        // RB ou P pendant le vol : photo avec l'appareil du jeu (PhotoStep).
+        const bool photo = g_deployed && (KeySc(kScPhoto) || (g_pad_ok && (g_pad.buttons & kPadRB)));
+        if (photo && !g_photo_down && g_flying) g_photo_request = true;
+        g_photo_down = photo;
         if (g_hud_restore) {   // H enfonce puis relache a l'image suivante
             SendGameKey('H', g_hud_restore == 2);
             --g_hud_restore;
@@ -907,6 +1111,7 @@ void RenderHook()
         g_hud_down = hud;
         if (g_deployed && !g_panel_hooked)
             DrawFallbackPanel();
+        if (g_deployed) DrawPhotoToast();
     }
     render_chain[Site]();
 }
@@ -948,6 +1153,7 @@ bool Start()
     g_ready = true;
 
     g_cam_hooked = Hook(kPlayCamSite, kPlayCamUpdate, &PlayCamHook, &play_cam_chain, "camera de la partie");
+    Hook(kLookAtSite, kLookAt, &LookAtHook, &look_at_chain, "vue de l'appareil leve");
 
     // Panneau : toutes les accroches doivent passer, sinon on garde la fenetre de secours.
     bool ok = Hook(kRowHideSite, kRowGrey, &RowHideHook, &row_hide_chain, "ligne ##hide");

@@ -25,21 +25,21 @@ A camera drone for Dirt Town's camera tool, with realistic flight physics, a sta
 
 ### Requirements
 
-- Dirt Town, **Steam build 27184849**. On any other build, the mod turns itself off and the game runs normally.
+- Dirt Town, **Steam build 27290801** (current) or 27184849. On any other build, the mod turns itself off and the game runs normally.
 - **One** of these mod loaders (they can't be installed together):
-  - RaresKeY's **Dirt Town mod loader**, v0.4.0 or later: **<https://github.com/RaresKeY/dirt-town-mods/releases>**
-  - veilednet's **Dirt Town Mod Loader**, v2.0.3 or later: **<https://github.com/veilednet/DirtTownModLoader/releases>**
+  - RaresKeY's **Dirt Town mod loader**, v0.6.9 or later: **<https://github.com/RaresKeY/dirt-town-mods/releases>**
+  - veilednet's **Dirt Town Mod Loader**, v2.0.4 or later: **<https://github.com/veilednet/DirtTownModLoader/releases>**
 
 ### Install
 
 Download the zip that matches your loader from the [Releases](../../releases) page. Don't unzip it. Close the game first.
 
-**RaresKeY's loader:** `drone-cam-<version>-b27184849-RaresKeY-loader.zip`
+**RaresKeY's loader:** `drone-cam-<version>-b27290801-RaresKeY-loader.zip`
 1. Open the mod loader → **Import Mod ZIP** → choose the zip.
 2. Tick **Drone Cam** → **Apply to Steam**, then start the game from Steam.
 3. To uninstall, untick Drone Cam and **Apply to Steam** again.
 
-**veilednet's Dirt Town Mod Loader:** `drone-cam-<version>-b27184849-DirtTownModLoader.zip`
+**veilednet's Dirt Town Mod Loader:** `drone-cam-<version>-b27290801-DirtTownModLoader.zip`
 1. Drop the zip into `Dirt Town\mods\`, then start the game.
 2. To turn it off, put `_` in front of the zip's name, or delete it.
 
@@ -50,7 +50,7 @@ Hold the camera (slot 8), then:
 | Action | Keyboard | Xbox controller |
 |---|---|---|
 | Launch / land the drone | **F7** | **L3 + R3** (click both sticks) |
-| Switch stabilized ↔ FPV | **F6** | **View** |
+| Switch stabilized ↔ FPV | **F3** | **View** |
 | Take a photo | **P** | **RB** |
 | Hide / show HUD (the game's own toggle) | **H** | **D-pad up** |
 
@@ -88,7 +88,7 @@ git clone https://github.com/RaresKeY/dirt-town-mods third_party/dirt-town-mods 
 .\build.ps1 -Package      # -> dist\drone_cam.dll + one zip per loader
 ```
 
-The game addresses used by the mod (RVAs for build 27184849) are listed at the top of [`src/drone_cam.cpp`](src/drone_cam.cpp).
+The game addresses used by the mod (RVAs for builds 27184849 and 27290801) are in the `kBuilds` table at the top of [`src/drone_cam.cpp`](src/drone_cam.cpp).
 
 ### Credits
 
@@ -119,21 +119,21 @@ Drone Cam is a fan-made mod. It isn't affiliated with or endorsed by the develop
 
 ### Prérequis
 
-- Dirt Town, **build Steam 27184849**. Sur un autre build, le mod se désactive tout seul et le jeu fonctionne normalement.
+- Dirt Town, **build Steam 27290801** (actuel) ou 27184849. Sur un autre build, le mod se désactive tout seul et le jeu fonctionne normalement.
 - **Un** de ces mod loaders (ils ne peuvent pas être installés ensemble) :
-  - le **mod loader Dirt Town** de RaresKeY, version 0.4.0 ou plus récente : **<https://github.com/RaresKeY/dirt-town-mods/releases>**
-  - le **Dirt Town Mod Loader** de veilednet, version 2.0.3 ou plus récente : **<https://github.com/veilednet/DirtTownModLoader/releases>**
+  - le **mod loader Dirt Town** de RaresKeY, version 0.6.9 ou plus récente : **<https://github.com/RaresKeY/dirt-town-mods/releases>**
+  - le **Dirt Town Mod Loader** de veilednet, version 2.0.4 ou plus récente : **<https://github.com/veilednet/DirtTownModLoader/releases>**
 
 ### Installation
 
 Télécharge dans les [Releases](../../releases) le zip qui correspond à ton loader. Ne le décompresse pas. Ferme d'abord le jeu.
 
-**Loader de RaresKeY :** `drone-cam-<version>-b27184849-RaresKeY-loader.zip`
+**Loader de RaresKeY :** `drone-cam-<version>-b27290801-RaresKeY-loader.zip`
 1. Ouvre le mod loader → **Import Mod ZIP** → choisis le zip.
 2. Coche **Drone Cam** → **Apply to Steam**, puis lance le jeu depuis Steam.
 3. Pour désinstaller, décoche Drone Cam puis **Apply to Steam**.
 
-**Dirt Town Mod Loader de veilednet :** `drone-cam-<version>-b27184849-DirtTownModLoader.zip`
+**Dirt Town Mod Loader de veilednet :** `drone-cam-<version>-b27290801-DirtTownModLoader.zip`
 1. Dépose le zip dans `Dirt Town\mods\`, puis lance le jeu.
 2. Pour le désactiver, mets `_` devant le nom du zip, ou supprime-le.
 
@@ -144,7 +144,7 @@ Appareil photo en main (emplacement 8), puis :
 | Action | Clavier | Manette Xbox |
 |---|---|---|
 | Faire décoller / ranger le drone | **F7** | **L3 + R3** (clic des deux joysticks) |
-| Passer de stabilisé à FPV et inversement | **F6** | **View** |
+| Passer de stabilisé à FPV et inversement | **F3** | **View** |
 | Prendre une photo | **P** | **RB** |
 | Cacher / afficher le HUD (commande du jeu) | **H** | **Croix haut** |
 
@@ -182,7 +182,7 @@ git clone https://github.com/RaresKeY/dirt-town-mods third_party/dirt-town-mods 
 .\build.ps1 -Package      # -> dist\drone_cam.dll + one zip per loader
 ```
 
-Les adresses du jeu utilisées par le mod (RVA pour le build 27184849) sont listées en tête de [`src/drone_cam.cpp`](src/drone_cam.cpp).
+Les adresses du jeu utilisées par le mod (RVA pour les builds 27184849 et 27290801) sont dans la table `kBuilds` en tête de [`src/drone_cam.cpp`](src/drone_cam.cpp).
 
 ### Crédits
 

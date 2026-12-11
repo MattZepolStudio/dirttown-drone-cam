@@ -1,9 +1,10 @@
 // Drone Cam - plugin Dirt Town. Copyright (c) 2026 MattZepolStudio. Licence MIT (voir LICENSE).
-// Charge par le runtime RaresKeY (version.dll), ABI v1. Build Steam 27184849 uniquement.
+// Charge par le runtime RaresKeY (version.dll), ABI v1, ou par DirtTownModLoader 2.0.3+.
+// Builds Steam 27184849 et 27290801 (adresses ci-dessous : 27184849 ; table kBuilds pour les deux).
 //
 // Utilisation (detail des commandes : README.md) :
 // - Sortir l'appareil photo (outil 8), puis F7 / L3+R3 : le drone decolle ; idem pour le ranger.
-// - F6 / View : mode stabilise (drone photo) <-> FPV (acro). H / croix haut : HUD du jeu.
+// - F3 / View : mode stabilise (drone photo) <-> FPV (acro). H / croix haut : HUD du jeu.
 // - P / RB : photo de la vue du drone, enregistree par le jeu comme ses propres photos.
 // - Pendant le vol, les touches et boutons du drone sont retires au jeu : le personnage
 //   reste immobile. Le drone reste au-dessus du sol.
@@ -34,37 +35,60 @@
 namespace {
 
 constexpr char kTag[] = "drone-cam";
-constexpr char kVersion[] = "1.4.0";
-constexpr char kSha27184849[] = "7de2c8575898322ab337147cba25dfff372b83295862123b93fe945a0c8ca140";
+constexpr char kVersion[] = "1.4.1";
+// --- Adresses du jeu, une table par build (RVA dans dirttown.exe) ---
+struct Build {
+    const char* id;
+    const char* sha256;                 // loader RaresKeY
+    uint32_t pe_time, pe_size, pe_sum;  // loader veilednet : en-tete PE
+    uint32_t stock_render;
+    uint32_t render_sites[4];
+    uint32_t async_key_iat;
+    uint32_t available, font_size, modal_setup, begin_window, end_window, begin_card, end_card, header;
+    uint32_t get_io, set_next_win_pos;
+    uint32_t play_cam_update, play_cam_site;
+    uint32_t ground;            // hauteur du sol (voir ground_query)
+    bool ground_query;          // faux : float(monde, x, z) ; vrai : float(monde, x, z, y, float normale[4])
+    uint32_t translate, title_site;     // Translate("CAMERA") du panneau de l'appareil
+    uint32_t row_color;                 // ligne a etiquette de couleur (##aim, ##shot)
+    uint32_t row_color_sites[2];
+    uint32_t row_grey;                  // ligne grise (##zoom, ##hide) ; == row_color : meme signature
+    uint32_t row_zoom_site, row_hide_site;
+    uint32_t xinput_slot;               // XInputGetState range par SDL
+    uint32_t main_ret, photo_folder, photo_name, str_move, free_fn;
+    uint32_t off_cam_on;                // pile principale : appareil en main (0 = lu dans la lambda)
+    uint32_t off_shoot_ctx;             // pile principale : lambda du declencheur
+    uint32_t look_at_site, look_at;
+    uint32_t units_begin, local_slot, first_walker, cam_state;
+};
 
-// --- Interface ImGui de secours + clavier (ingame-control) ---
-constexpr uint32_t kStockRender      = 0x18152F0u;
-constexpr uint32_t kRenderSites[4]   = {0x7BF612u, 0x7CB05Au, 0x82FF5Eu, 0x842363u};
-constexpr uint32_t kAsyncKeyStateIat = 0x27B86E8u;
-constexpr uint32_t kAvailable        = 0x17E2930u;
-constexpr uint32_t kFontSize         = 0x17DC9F0u;
-constexpr uint32_t kModalSetup       = 0x12D8120u;
-constexpr uint32_t kBeginWindow      = 0x1803750u;
-constexpr uint32_t kEndWindow        = 0x1810070u;
-constexpr uint32_t kBeginCard        = 0x1306BF0u;
-constexpr uint32_t kEndCard          = 0x1307AC0u;
-constexpr uint32_t kHeader           = 0x12DDD50u;
-// --- Camera ---
-constexpr uint32_t kCamMove          = 0x7EAE60u;
-constexpr uint32_t kPlayCamUpdate    = 0x7A1160u;
-constexpr uint32_t kPlayCamSite      = 0x7C9336u;
-constexpr uint32_t kGroundHeight     = 0xC96270u;
+constexpr Build kBuilds[] = {
+    {"27184849", "7de2c8575898322ab337147cba25dfff372b83295862123b93fe945a0c8ca140",
+     0x6B157F54u, 0x27F5000u, 0x1EFAAD3u,
+     0x18152F0u, {0x7BF612u, 0x7CB05Au, 0x82FF5Eu, 0x842363u}, 0x27B86E8u,
+     0x17E2930u, 0x17DC9F0u, 0x12D8120u, 0x1803750u, 0x1810070u, 0x1306BF0u, 0x1307AC0u, 0x12DDD50u,
+     0x17D8D20u, 0x17DC790u,
+     0x7A1160u, 0x7C9336u, 0xC96270u, false,
+     0x134D3B0u, 0x12C7043u, 0x12B4E50u, {0x12BBB3Au, 0x12BBE73u}, 0x12B4890u, 0x12BBFDEu, 0x12BC0D6u,
+     0x27A3350u,
+     0x7C933Bu, 0x6494A0u, 0x7ABC60u, 0x796FC0u, 0x1B43BE0u, 0xA3Eu, 0x1880u,
+     0x7C959Cu, 0xB8DE0u,
+     0x14EE0u, 0x153B4u, 0x14E10u, 0x1688u},
+    {"27290801", "669f09a3627b38e7ca06119b6f39a6220142ea0dd7d417cf2765d531291c73e1",
+     0x6B1ABB12u, 0x2173000u, 0x1F44D8Du,
+     0x178DBF0u, {0x889AE9u, 0x8A7616u, 0x90BA63u, 0x922AD0u}, 0x2134898u,
+     0x175B230u, 0x17552F0u, 0x1263590u, 0x177C050u, 0x1788970u, 0x128B780u, 0x128C640u, 0x12680B0u,
+     0x1751620u, 0x1755090u,
+     0x88A920u, 0x8A2628u, 0xC541A0u, true,
+     0x12CBD70u, 0x125C1DFu, 0x12513A0u, {0x1255445u, 0x125571Du}, 0x12513A0u, 0x1255880u, 0x125597Eu,
+     0x211D5F0u,
+     0x8A262Du, 0x7314C0u, 0x88E780u, 0x87FE40u, 0x1B95CE0u, 0u, 0x1980u,
+     0x8A288Au, 0xDF9E0u,
+     0x15770u, 0x15C14u, 0x156A0u, 0x18A8u},
+};
+Build B = kBuilds[0];   // build en cours, choisi au demarrage
+
 constexpr double   kMinClearance     = 1.5;   // metres au-dessus du sol
-// --- Panneau de l'appareil photo ---
-constexpr uint32_t kTranslate        = 0x134D3B0u;
-constexpr uint32_t kTitleSite        = 0x12C7043u;   // Translate("CAMERA")
-constexpr uint32_t kRowColor         = 0x12B4E50u;
-constexpr uint32_t kRowColorSites[2] = {0x12BBB3Au, 0x12BBE73u};   // ##aim, ##shot
-constexpr uint32_t kRowGrey          = 0x12B4890u;
-constexpr uint32_t kRowZoomSite      = 0x12BBFDEu;   // ##zoom
-constexpr uint32_t kRowHideSite      = 0x12BC0D6u;   // ##hide (derniere ligne)
-// --- Manette : adresse de XInputGetState rangee par SDL (cf. 0x1646EF3) ---
-constexpr uint32_t kXInputGetStateSlot = 0x27A3350u;
 
 // Vitesses (m/s)
 constexpr float kSpeed     = 8.0f;
@@ -99,9 +123,9 @@ struct ChipVec {
     Chip* cap;
 };
 
-using CamMoveFn = void (*)(Cam*, const float*, float);
 using PlayCamUpdateFn = uint64_t (*)(void*, void*, Cam*, void*, float, void*, int);
 using GroundHeightFn = float (*)(void*, float, float);
+using QueryTerrainFn = float (*)(void*, float, float, float, float*);
 using TranslateFn = const char* (*)(const char*);
 using RowColorFn = void (*)(void*, const char*, const char*, uint8_t, const char*, uint16_t, ChipVec*);
 using RowGreyFn = void (*)(void*, const char*, const char*, const char*, uint16_t, ChipVec*);
@@ -123,13 +147,24 @@ void (*begin_card)(void*, uint32_t, float, uint8_t, uint8_t);
 void (*end_card)(void*);
 void (*header)(const char*, float, const char*, uint32_t, float, uint32_t);
 
-CamMoveFn cam_move = nullptr;
-GroundHeightFn ground_height = nullptr;
+GroundHeightFn ground_old = nullptr;      // 27184849
+QueryTerrainFn query_terrain = nullptr;   // 27290801 : bilineaire, ecrit aussi la normale
+
+float ground_height(void* world, float x, float z)
+{
+    if (query_terrain) {
+        alignas(16) float normal[4];
+        return query_terrain(world, x, z, 0.0f, normal);
+    }
+    return ground_old(world, x, z);
+}
 PlayCamUpdateFn play_cam_chain = nullptr;
 TranslateFn title_chain = nullptr;
 RowColorFn row_color_chain[2] = {};
 RowGreyFn row_zoom_chain = nullptr;
 RowGreyFn row_hide_chain = nullptr;
+RowColorFn row_zoom_color_chain = nullptr;   // 27290801
+RowColorFn row_hide_color_chain = nullptr;
 
 bool g_ready = false;
 bool g_cam_hooked = false;
@@ -138,7 +173,7 @@ bool g_deployed = false;       // demande du joueur (F7)
 bool g_flying = false;         // le drone a pris sa position de depart
 bool g_f7_down = false;
 bool g_fpv = false;            // mode de vol actuel : FPV (acro) ou stabilise
-bool g_fpv_request = false;    // mode demande (F6 / bouton View)
+bool g_fpv_request = false;    // mode demande (F3 / bouton View)
 bool g_mode_down = false;
 int g_hud_toggles = 0;          // appuis sur H pendant le vol (pair = HUD comme au decollage)
 int g_hud_restore = 0;          // 2 = envoyer H enfonce, 1 = envoyer H relache
@@ -472,7 +507,7 @@ DWORD WINAPI PadGetState(DWORD index, PadState* s)
 }
 
 // --- Appareil photo du jeu (lecture seule) ---
-// Joueur local, comme 0xCAE950 : vec [monde+0x14EE0, +0x14EE8], indice [monde+0x153B4] + [monde+0x14E10].
+// Joueur local, comme 0xCAE950 (27184849) : vec [monde+units_begin, +8], indice [monde+local_slot] + [monde+first_walker].
 void* g_world = nullptr;   // memorise par PlayCamHook
 
 uint8_t* LocalPlayer(void* world)
@@ -480,10 +515,10 @@ uint8_t* LocalPlayer(void* world)
     if (!world) return nullptr;
     auto* w = static_cast<uint8_t*>(world);
     __try {
-        uint8_t** begin = *reinterpret_cast<uint8_t***>(w + 0x14EE0);
-        uint8_t** end = *reinterpret_cast<uint8_t***>(w + 0x14EE8);
+        uint8_t** begin = *reinterpret_cast<uint8_t***>(w + B.units_begin);
+        uint8_t** end = *reinterpret_cast<uint8_t***>(w + B.units_begin + 8);
         if (!begin || end <= begin) return nullptr;
-        const int64_t i = int64_t(*reinterpret_cast<int32_t*>(w + 0x153B4)) + *reinterpret_cast<int64_t*>(w + 0x14E10);
+        const int64_t i = int64_t(*reinterpret_cast<int32_t*>(w + B.local_slot)) + *reinterpret_cast<int64_t*>(w + B.first_walker);
         if (i < 0 || i >= end - begin) return nullptr;
         return begin[i];
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -496,7 +531,7 @@ int CameraState(void* world)   // 0 range .. 4 leve .. 7 declenchement ; -1 inco
     uint8_t* p = LocalPlayer(world);
     if (!p) return -1;
     __try {
-        const int s = *reinterpret_cast<int32_t*>(p + 0x1688);
+        const int s = *reinterpret_cast<int32_t*>(p + B.cam_state);
         return (s >= 0 && s <= 7) ? s : -1;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return -1;
@@ -511,15 +546,8 @@ int CameraState(void* world)   // 0 range .. 4 leve .. 7 declenchement ; -1 inco
 // Le declencheur prepare le fichier (0x6494A0 dossier, 0x7ABC60 nom, 0x796FC0 range le chemin dans
 // l[3]) puis anime l'appareil (Shutter). On ne fait que la premiere partie : le jeu enregistre l'image
 // affichee, sans lever l'appareil ni animer le personnage, et sans l'effet de declencheur.
-constexpr uint32_t kMainRet      = 0x7C933Bu;   // retour de l'appel 0x7C9336
-constexpr uint32_t kPhotoFolder  = 0x6494A0u;   // const void* Dossier()
-constexpr uint32_t kPhotoName    = 0x7ABC60u;   // Nom(std::string* sortie, l[6], dossier)
-constexpr uint32_t kStrMove      = 0x796FC0u;   // std::string::operator=(std::string&&)
-constexpr uint32_t kFree         = 0x1B43BE0u;  // operator delete(p, taille)
-constexpr size_t   kOffCamOn     = 0xA3E;
-constexpr size_t   kOffShootCtx  = 0x1880;
-
 uint8_t* g_main_rsp = nullptr;   // pile de la boucle principale (validee a chaque image)
+const uint8_t* g_cam_on = nullptr;   // octet "appareil en main", capture [0] de la lambda
 bool g_photo_request = false;
 bool g_photo_down = false;
 ULONGLONG g_photo_flash = 0;
@@ -528,9 +556,13 @@ ULONGLONG g_photo_flash = 0;
 bool CheckMainFrame(uint8_t* rsp, void* world)
 {
     __try {
-        auto** l = reinterpret_cast<void***>(rsp + kOffShootCtx);
+        auto** l = reinterpret_cast<void***>(rsp + B.off_shoot_ctx);
         void** cap = l[2];
-        return cap && cap[0] == rsp + kOffCamOn && cap[1] == world;
+        if (!cap || cap[1] != world) return false;
+        auto* c0 = static_cast<uint8_t*>(cap[0]);
+        if (B.off_cam_on ? c0 != rsp + B.off_cam_on : (c0 < rsp || c0 >= rsp + B.off_shoot_ctx)) return false;
+        g_cam_on = c0;
+        return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
@@ -538,20 +570,22 @@ bool CheckMainFrame(uint8_t* rsp, void* world)
 
 uint8_t* FindMainFrame(void** ret_slot, void* world)
 {
-    void* const want = g_base + kMainRet;
-    for (int i = 0; i < 64; ++i)   // l'accroche du loader peut passer par un relais
-        if (ret_slot[i] == want) {
-            auto* rsp = reinterpret_cast<uint8_t*>(ret_slot + i + 1);
-            if (CheckMainFrame(rsp, world)) return rsp;
-        }
+    void* const want = g_base + B.main_ret;
+    // Les relais des loaders et d'autres mods (Grade Control) peuvent etre entre le jeu et nous.
+    __try {
+        for (int i = 0; i < 2048; ++i)
+            if (ret_slot[i] == want) {
+                auto* rsp = reinterpret_cast<uint8_t*>(ret_slot + i + 1);
+                if (CheckMainFrame(rsp, world)) return rsp;
+            }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
     return nullptr;
 }
 
 // Appareil leve a la main en vol (clic droit) : juste apres PlayCamHook, la boucle (0x7C93C8) ramene
 // la camera sur l'oeil du personnage, puis l'oriente avec LookAt(cam, cible) en 0x7C959C (0xB8DE0).
 // Pendant le vol, on remet a la place la position et l'orientation du drone (le zoom du jeu reste).
-constexpr uint32_t kLookAtSite = 0x7C959Cu;
-constexpr uint32_t kLookAt     = 0xB8DE0u;
 using LookAtFn = void (*)(Cam*, const double*);
 LookAtFn look_at_chain = nullptr;
 
@@ -579,14 +613,14 @@ bool QueueStill(void** l)
     __try {
         const auto* pending = static_cast<const GameStr*>(l[3]);
         if (pending->len != 0 || *static_cast<const uint8_t*>(l[4]) != 0) return false;   // photo en cours
-        const void* folder = reinterpret_cast<const void* (*)()>(g_base + kPhotoFolder)();
+        const void* folder = reinterpret_cast<const void* (*)()>(g_base + B.photo_folder)();
         GameStr s{};
-        reinterpret_cast<void (*)(GameStr*, void*, const void*)>(g_base + kPhotoName)(&s, l[6], folder);
-        reinterpret_cast<void (*)(void*, GameStr*)>(g_base + kStrMove)(l[3], &s);
+        reinterpret_cast<void (*)(GameStr*, void*, const void*)>(g_base + B.photo_name)(&s, l[6], folder);
+        reinterpret_cast<void (*)(void*, GameStr*)>(g_base + B.str_move)(l[3], &s);
         if (s.p != s.buf) {
             uint64_t cap;
             memcpy(&cap, s.buf, sizeof(cap));
-            reinterpret_cast<void (*)(void*, uint64_t)>(g_base + kFree)(s.p, cap + 1);
+            reinterpret_cast<void (*)(void*, uint64_t)>(g_base + B.free_fn)(s.p, cap + 1);
         }
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -612,7 +646,7 @@ void PhotoStep()
     uint8_t* rsp = g_main_rsp;
     // La notification attend la capture, puis 3 images de plus : elle ne doit pas etre sur la photo.
     if (g_photo_wait > 0 && rsp) {
-        if (PhotoPending(reinterpret_cast<void**>(rsp + kOffShootCtx))) {
+        if (PhotoPending(reinterpret_cast<void**>(rsp + B.off_shoot_ctx))) {
             g_photo_wait = 4;
         } else if (--g_photo_wait == 0) {
             g_photo_flash = GetTickCount64();
@@ -620,11 +654,11 @@ void PhotoStep()
     }
     if (!g_photo_request) return;
     g_photo_request = false;
-    if (!rsp || !rsp[kOffCamOn]) {
+    if (!rsp || !g_cam_on || !*g_cam_on) {
         Log(DT_LOG_WARN, "photo impossible : appareil photo du jeu introuvable");
         return;
     }
-    if (QueueStill(reinterpret_cast<void**>(rsp + kOffShootCtx))) {
+    if (QueueStill(reinterpret_cast<void**>(rsp + B.off_shoot_ctx))) {
         g_photo_flash = 0;   // une notification encore affichee ne doit pas etre capturee
         g_photo_wait = 4;
         Log(DT_LOG_INFO, "photo prise depuis le drone");
@@ -889,7 +923,7 @@ uint64_t PlayCamHook(void* world, void* input, Cam* cam, void* a4, float a5, voi
         Log(DT_LOG_INFO, "drone range a (%.1f, %.1f, %.1f)", g_dx, g_dy, g_dz);
     }
     if (g_flying) {
-        // Changement de mode demande (F6 / View) : on garde la vitesse.
+        // Changement de mode demande (F3 / View) : on garde la vitesse.
         if (g_fpv_request != g_fpv) {
             g_fpv = g_fpv_request;
             if (g_fpv) {
@@ -950,13 +984,21 @@ void RowZoomHook(void* ctx, const char* id, const char* label, const char* value
     row_zoom_chain(ctx, id, label, value, w, chips);
 }
 
+// Ligne grise du panneau : 27184849 a sa propre fonction ; 27290801 passe par la ligne de couleur
+// avec le drapeau 0.
+void GreyRow(void* ctx, const char* id, const char* label, const char* value, uint16_t w, ChipVec* chips)
+{
+    if (row_hide_color_chain) row_hide_color_chain(ctx, id, label, 0, value, w, chips);
+    else row_hide_chain(ctx, id, label, value, w, chips);
+}
+
 // ##hide (derniere ligne) : pendant le vol, on dessine nos 4 lignes a la place ;
 // sinon, on ajoute la touche F7 "drone" a la ligne d'origine.
 void RowHideHook(void* ctx, const char* id, const char* label, const char* value, uint16_t w,
                  ChipVec* chips)
 {
     if (!g_panel_hooked) {
-        row_hide_chain(ctx, id, label, value, w, chips);
+        GreyRow(ctx, id, label, value, w, chips);
         return;
     }
     if (!g_flying) {
@@ -967,7 +1009,7 @@ void RowHideHook(void* ctx, const char* id, const char* label, const char* value
                 l.items[n++] = *c;   // copie simple : les textes restent ceux du jeu
         SetChip(l.items[n++], PadInUse() ? "L3+R3" : "F7", g_lang->act_launch);
         l.Set(n);
-        row_hide_chain(ctx, id, label, value, w, &l.vec);
+        GreyRow(ctx, id, label, value, w, &l.vec);
         return;
     }
 
@@ -998,17 +1040,17 @@ void RowHideHook(void* ctx, const char* id, const char* label, const char* value
     SetChip(d.items[0], pad ? "L3+R3" : "F7", t->act_land);
     SetChip(d.items[1], pad ? "D-pad up" : "H", "HUD");
     d.Set(2);
-    SetChip(e.items[0], pad ? "View" : "F6", t->act_mode); e.Set(1);
-    SetChip(f.items[0], pad ? "View" : "F6", t->act_mode); f.Set(1);
+    SetChip(e.items[0], pad ? "View" : "F3", t->act_mode); e.Set(1);
+    SetChip(f.items[0], pad ? "View" : "F3", t->act_mode); f.Set(1);
     ChipList ph;
     SetChip(ph.items[0], pad ? "RB" : "P", t->act_photo); ph.Set(1);
     const bool flash = g_photo_flash && GetTickCount64() - g_photo_flash < 1500;
 
     // Lignes grises : mesures. Lignes d'etat : vertes si actives (comme AUTO des engins).
-    row_hide_chain(ctx, "##drone_alt", t->altitude, alt, 0, &a.vec);
-    row_hide_chain(ctx, "##drone_ground", t->ground, gnd, 0, &b.vec);
-    row_hide_chain(ctx, "##drone_height", t->height, hgt, 0, g_fpv ? &c.vec : &none.vec);
-    row_hide_chain(ctx, "##drone_speed", t->speed, speed, 0, &d.vec);
+    GreyRow(ctx, "##drone_alt", t->altitude, alt, 0, &a.vec);
+    GreyRow(ctx, "##drone_ground", t->ground, gnd, 0, &b.vec);
+    GreyRow(ctx, "##drone_height", t->height, hgt, 0, g_fpv ? &c.vec : &none.vec);
+    GreyRow(ctx, "##drone_speed", t->speed, speed, 0, &d.vec);
     row_color_chain[0](ctx, "##drone_stab", t->mode_stab, uint8_t(!g_fpv), g_fpv ? t->off : t->on, 0,
                        g_fpv ? &e.vec : &none.vec);
     row_color_chain[0](ctx, "##drone_fpv", t->mode_fpv, uint8_t(g_fpv), g_fpv ? fpv_val : t->off, 0,
@@ -1017,6 +1059,24 @@ void RowHideHook(void* ctx, const char* id, const char* label, const char* value
         row_color_chain[0](ctx, "##drone_fast", t->fast, uint8_t(g_fast), g_fast ? t->on : t->off, 0,
                            &c.vec);
     row_color_chain[0](ctx, "##drone_photo", t->photo, uint8_t(flash), flash ? t->saved : "-", 0, &ph.vec);
+}
+
+// 27290801 : memes accroches, signature de la ligne de couleur (drapeau 0 pour ces lignes grises).
+void RowZoomColorHook(void* ctx, const char* id, const char* label, uint8_t flag, const char* value,
+                      uint16_t w, ChipVec* chips)
+{
+    if (g_flying && g_panel_hooked) return;
+    row_zoom_color_chain(ctx, id, label, flag, value, w, chips);
+}
+
+void RowHideColorHook(void* ctx, const char* id, const char* label, uint8_t flag, const char* value,
+                      uint16_t w, ChipVec* chips)
+{
+    if (flag) {   // jamais vu : on laisse la ligne du jeu telle quelle
+        row_hide_color_chain(ctx, id, label, flag, value, w, chips);
+        return;
+    }
+    RowHideHook(ctx, id, label, value, w, chips);
 }
 
 // --- Fenetre de secours (si le panneau de l'appareil photo n'a pas pu etre accroche) ---
@@ -1042,18 +1102,16 @@ void DrawFallbackPanel()
 // Notification apres une photo : petite carte en haut de l'ecran, style du jeu (les toasts du jeu
 // ne s'affichent pas en mode photo). ImGui du jeu : 0x17D8D20 GetIO (taille de l'ecran en +8),
 // 0x17DC790 SetNextWindowPos(pos, cond, pivot), comme 0x12D8120.
-constexpr uint32_t kGetIO         = 0x17D8D20u;
-constexpr uint32_t kSetNextWinPos = 0x17DC790u;
 constexpr uint32_t kToastFlags    = 0xE7u | 0x200u | 0x1000u | 0x30000u;   // + pas de souris/focus/nav
 constexpr ULONGLONG kToastMs      = 2000;
 
 void DrawPhotoToast()
 {
     if (!g_photo_flash || GetTickCount64() - g_photo_flash > kToastMs) return;
-    const auto* io = reinterpret_cast<const uint8_t*>(reinterpret_cast<void* (*)()>(g_base + kGetIO)());
+    const auto* io = reinterpret_cast<const uint8_t*>(reinterpret_cast<void* (*)()>(g_base + B.get_io)());
     const Point screen = *reinterpret_cast<const Point*>(io + 8);
     const Point pos{screen.x * 0.5f, screen.y * 0.08f}, pivot{0.5f, 0.0f};
-    reinterpret_cast<void (*)(const Point*, int, const Point*)>(g_base + kSetNextWinPos)(&pos, 1, &pivot);
+    reinterpret_cast<void (*)(const Point*, int, const Point*)>(g_base + B.set_next_win_pos)(&pos, 1, &pivot);
     if (begin_window("##dt_drone_photo", nullptr, kToastFlags)) {
         alignas(16) unsigned char card[64]{};
         begin_card(card, 0, 0.6f, 1, 0);
@@ -1090,8 +1148,8 @@ void RenderHook()
             }
         }
         g_f7_down = f7;
-        // F6 ou View : drone stabilise <-> FPV (pendant le vol).
-        const bool mode = Key(VK_F6) || (g_pad_ok && (g_pad.buttons & kPadView));
+        // F3 ou View : drone stabilise <-> FPV (pendant le vol).
+        const bool mode = Key(VK_F3) || (g_pad_ok && (g_pad.buttons & kPadView));
         if (mode && !g_mode_down && g_deployed) g_fpv_request = !g_fpv_request;
         g_mode_down = mode;
         // RB ou P pendant le vol : photo avec l'appareil du jeu (PhotoStep).
@@ -1116,35 +1174,47 @@ void RenderHook()
     render_chain[Site]();
 }
 
-// Build 27184849 : en-tete PE de dirttown.exe (pour le loader veilednet, qui ne donne pas le SHA-256).
-bool IsSupportedBuildInMemory()
+// Choix de la table : SHA-256 (loader RaresKeY) ou en-tete PE en memoire (veilednet, sans SHA).
+bool SelectBuildBySha(const char* sha)
+{
+    if (!sha) return false;
+    for (const Build& b : kBuilds)
+        if (_stricmp(sha, b.sha256) == 0) { B = b; return true; }
+    return false;
+}
+
+bool SelectBuildInMemory()
 {
     const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(g_base);
     if (dos->e_magic != IMAGE_DOS_SIGNATURE) return false;
     const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(g_base + dos->e_lfanew);
-    return nt->Signature == IMAGE_NT_SIGNATURE && nt->FileHeader.TimeDateStamp == 0x6B157F54u &&
-           nt->OptionalHeader.SizeOfImage == 0x27F5000u && nt->OptionalHeader.CheckSum == 0x1EFAAD3u;
+    if (nt->Signature != IMAGE_NT_SIGNATURE) return false;
+    for (const Build& b : kBuilds)
+        if (nt->FileHeader.TimeDateStamp == b.pe_time && nt->OptionalHeader.SizeOfImage == b.pe_size &&
+            nt->OptionalHeader.CheckSum == b.pe_sum) { B = b; return true; }
+    return false;
 }
 
 // Partie commune aux deux loaders : adresses + accroches. false = rien n'est actif.
 bool Start()
 {
-    async_key_state = Resolve<decltype(async_key_state)>(kAsyncKeyStateIat);
-    available     = Resolve<decltype(available)>(kAvailable);
-    font_size     = Resolve<decltype(font_size)>(kFontSize);
-    modal_setup   = Resolve<decltype(modal_setup)>(kModalSetup);
-    begin_window  = Resolve<decltype(begin_window)>(kBeginWindow);
-    end_window    = Resolve<decltype(end_window)>(kEndWindow);
-    begin_card    = Resolve<decltype(begin_card)>(kBeginCard);
-    end_card      = Resolve<decltype(end_card)>(kEndCard);
-    header        = Resolve<decltype(header)>(kHeader);
-    cam_move      = Resolve<CamMoveFn>(kCamMove);
-    ground_height = Resolve<GroundHeightFn>(kGroundHeight);
-    g_xinput_slot = Resolve<XInputGetStateFn*>(kXInputGetStateSlot);
+    Log(DT_LOG_INFO, "adresses du build %s", B.id);
+    async_key_state = Resolve<decltype(async_key_state)>(B.async_key_iat);
+    available     = Resolve<decltype(available)>(B.available);
+    font_size     = Resolve<decltype(font_size)>(B.font_size);
+    modal_setup   = Resolve<decltype(modal_setup)>(B.modal_setup);
+    begin_window  = Resolve<decltype(begin_window)>(B.begin_window);
+    end_window    = Resolve<decltype(end_window)>(B.end_window);
+    begin_card    = Resolve<decltype(begin_card)>(B.begin_card);
+    end_card      = Resolve<decltype(end_card)>(B.end_card);
+    header        = Resolve<decltype(header)>(B.header);
+    if (B.ground_query) query_terrain = Resolve<QueryTerrainFn>(B.ground);
+    else ground_old = Resolve<GroundHeightFn>(B.ground);
+    g_xinput_slot = Resolve<XInputGetStateFn*>(B.xinput_slot);
 
     constexpr void (*rhooks[])() = {RenderHook<0>, RenderHook<1>, RenderHook<2>, RenderHook<3>};
     for (size_t i = 0; i < 4; ++i) {
-        if (!HostHook(kRenderSites[i], kStockRender, reinterpret_cast<void*>(rhooks[i]),
+        if (!HostHook(B.render_sites[i], B.stock_render, reinterpret_cast<void*>(rhooks[i]),
                       reinterpret_cast<void**>(&render_chain[i]))) {
             Log(DT_LOG_ERROR, "accroche du rendu %u refusee", (unsigned)i);
             return false;
@@ -1152,15 +1222,21 @@ bool Start()
     }
     g_ready = true;
 
-    g_cam_hooked = Hook(kPlayCamSite, kPlayCamUpdate, &PlayCamHook, &play_cam_chain, "camera de la partie");
-    Hook(kLookAtSite, kLookAt, &LookAtHook, &look_at_chain, "vue de l'appareil leve");
+    g_cam_hooked = Hook(B.play_cam_site, B.play_cam_update, &PlayCamHook, &play_cam_chain, "camera de la partie");
+    Hook(B.look_at_site, B.look_at, &LookAtHook, &look_at_chain, "vue de l'appareil leve");
 
     // Panneau : toutes les accroches doivent passer, sinon on garde la fenetre de secours.
-    bool ok = Hook(kRowHideSite, kRowGrey, &RowHideHook, &row_hide_chain, "ligne ##hide");
-    ok = ok && Hook(kRowZoomSite, kRowGrey, &RowZoomHook, &row_zoom_chain, "ligne ##zoom");
-    ok = ok && Hook(kRowColorSites[0], kRowColor, &RowColorHook<0>, &row_color_chain[0], "ligne ##aim");
-    ok = ok && Hook(kRowColorSites[1], kRowColor, &RowColorHook<1>, &row_color_chain[1], "ligne ##shot");
-    ok = ok && Hook(kTitleSite, kTranslate, &TitleHook, &title_chain, "titre CAMERA");
+    bool ok;
+    if (B.row_grey == B.row_color) {   // 27290801 : une seule fonction de ligne, drapeau 0 pour les grises
+        ok = Hook(B.row_hide_site, B.row_color, &RowHideColorHook, &row_hide_color_chain, "ligne ##hide");
+        ok = ok && Hook(B.row_zoom_site, B.row_color, &RowZoomColorHook, &row_zoom_color_chain, "ligne ##zoom");
+    } else {
+        ok = Hook(B.row_hide_site, B.row_grey, &RowHideHook, &row_hide_chain, "ligne ##hide");
+        ok = ok && Hook(B.row_zoom_site, B.row_grey, &RowZoomHook, &row_zoom_chain, "ligne ##zoom");
+    }
+    ok = ok && Hook(B.row_color_sites[0], B.row_color, &RowColorHook<0>, &row_color_chain[0], "ligne ##aim");
+    ok = ok && Hook(B.row_color_sites[1], B.row_color, &RowColorHook<1>, &row_color_chain[1], "ligne ##shot");
+    ok = ok && Hook(B.title_site, B.translate, &TitleHook, &title_chain, "titre CAMERA");
     g_panel_hooked = ok;
     if (!ok)
         Log(DT_LOG_WARN, "panneau de l'appareil photo non accroche : fenetre de secours");
@@ -1189,7 +1265,7 @@ extern "C" __declspec(dllexport) uint32_t dt_mod_init(const DtHostApi* api)
     CommonInit(api->mod_dir);
     Log(DT_LOG_INFO, "Drone Cam %s charge par le loader RaresKeY (build %s)", kVersion,
         api->build_id ? api->build_id : "?");
-    if (!api->exe_sha256 || strcmp(api->exe_sha256, kSha27184849) != 0) {
+    if (!SelectBuildBySha(api->exe_sha256)) {
         Log(DT_LOG_WARN, "build non supporte, plugin desactive");
         return DT_MOD_ERR_UNSUPPORTED_BUILD;
     }
@@ -1216,8 +1292,8 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD why, LPVOID)
     CommonInit(dir);
     Log(DT_LOG_INFO, "Drone Cam %s charge par Dirt Town Mod Loader %s", kVersion,
         ml->loader_version ? ml->loader_version : "?");
-    if (!IsSupportedBuildInMemory()) {
-        Log(DT_LOG_WARN, "build du jeu non supporte (27184849 attendu), plugin desactive");
+    if (!SelectBuildInMemory()) {
+        Log(DT_LOG_WARN, "build du jeu non supporte (27184849 ou 27290801 attendu), plugin desactive");
         return TRUE;
     }
     Start();

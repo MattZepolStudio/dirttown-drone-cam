@@ -28,7 +28,7 @@ A camera drone for Dirt Town's camera tool, with realistic flight physics, a sta
 - Dirt Town, **Steam build 27290801** (current) or 27184849. On any other build, the mod turns itself off and the game runs normally.
 - **One** of these mod loaders (they can't be installed together):
   - RaresKeY's **Dirt Town mod loader**, v0.6.9 or later: **<https://github.com/RaresKeY/dirt-town-mods/releases>**
-  - veilednet's **Dirt Town Mod Loader**, v2.0.4 or later: **<https://github.com/veilednet/DirtTownModLoader/releases>**
+  - veilednet's **Dirt Town Mod Loader**, v2.4.0 or later: **<https://github.com/veilednet/DirtTownModLoader/releases>**
 
 ### Install
 
@@ -122,7 +122,7 @@ Drone Cam is a fan-made mod. It isn't affiliated with or endorsed by the develop
 - Dirt Town, **build Steam 27290801** (actuel) ou 27184849. Sur un autre build, le mod se désactive tout seul et le jeu fonctionne normalement.
 - **Un** de ces mod loaders (ils ne peuvent pas être installés ensemble) :
   - le **mod loader Dirt Town** de RaresKeY, version 0.6.9 ou plus récente : **<https://github.com/RaresKeY/dirt-town-mods/releases>**
-  - le **Dirt Town Mod Loader** de veilednet, version 2.0.4 ou plus récente : **<https://github.com/veilednet/DirtTownModLoader/releases>**
+  - le **Dirt Town Mod Loader** de veilednet, version 2.4.0 ou plus récente : **<https://github.com/veilednet/DirtTownModLoader/releases>**
 
 ### Installation
 

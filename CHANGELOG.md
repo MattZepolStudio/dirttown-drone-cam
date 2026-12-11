@@ -4,7 +4,7 @@
 
 - Works with the Dirt Town update of December 2026 (Steam build **27290801**), and still with 27184849.
 - **Stabilized ↔ FPV is now F3** (was F6): F6 opens the MODS menu of RaresKeY's loader.
-- Needs RaresKeY's loader v0.6.9 or later, or veilednet's Dirt Town Mod Loader v2.0.4 or later.
+- Needs RaresKeY's loader v0.6.9 or later, or veilednet's Dirt Town Mod Loader v2.4.0 or later.
 
 ## 1.4.0
 

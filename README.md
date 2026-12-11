@@ -76,7 +76,7 @@ While the drone flies, the game doesn't receive the drone's keys and buttons, so
 ### Known limits
 
 - Drone movement uses the **default walk-key positions** (WASD on QWERTY, ZQSD on AZERTY), even if you rebound walking in the game's settings.
-- Supports one game build only. After a game update, the mod stays off until a new version is released.
+- Supports only the game builds listed in Requirements. After a game update, the mod stays off until a new version is released.
 - Multiplayer is untested. The mod only changes your own view, so other players don't need it and don't see a drone. They see your character standing still with the camera.
 
 ### Build from source
@@ -170,7 +170,7 @@ Pendant le vol, le jeu ne reçoit pas les touches et boutons du drone : le perso
 ### Limites connues
 
 - Le drone utilise la **position des touches de marche par défaut** (ZQSD en AZERTY, WASD en QWERTY), même si tu as changé ces touches dans les options du jeu.
-- Un seul build du jeu est pris en charge. Après une mise à jour du jeu, le mod reste désactivé jusqu'à la sortie d'une nouvelle version.
+- Seuls les builds du jeu indiqués dans les prérequis sont pris en charge. Après une mise à jour du jeu, le mod reste désactivé jusqu'à la sortie d'une nouvelle version.
 - Le multijoueur n'a pas été testé. Le mod ne change que ta propre vue : les autres joueurs n'en ont pas besoin et ne voient pas de drone. Ils voient ton personnage immobile, l'appareil photo en main.
 
 ### Compiler

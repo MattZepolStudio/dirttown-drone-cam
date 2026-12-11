@@ -32,7 +32,7 @@ A camera drone for Dirt Town's camera tool, with realistic flight physics, a sta
 
 ### Install
 
-Download the zip that matches your loader from the [Releases](../../releases) page. Don't unzip it. Close the game first.
+Download the zip that matches your loader from the [Releases](../../releases) page, or from **[Nexus Mods](https://www.nexusmods.com/dirttown/mods/211)**. Don't unzip it. Close the game first.
 
 **RaresKeY's loader:** `drone-cam-<version>-b27290801-RaresKeY-loader.zip`
 1. Open the mod loader → **Import Mod ZIP** → choose the zip.
@@ -126,7 +126,7 @@ Drone Cam is a fan-made mod. It isn't affiliated with or endorsed by the develop
 
 ### Installation
 
-Télécharge dans les [Releases](../../releases) le zip qui correspond à ton loader. Ne le décompresse pas. Ferme d'abord le jeu.
+Télécharge le zip qui correspond à ton loader dans les [Releases](../../releases), ou sur **[Nexus Mods](https://www.nexusmods.com/dirttown/mods/211)**. Ne le décompresse pas. Ferme d'abord le jeu.
 
 **Loader de RaresKeY :** `drone-cam-<version>-b27290801-RaresKeY-loader.zip`
 1. Ouvre le mod loader → **Import Mod ZIP** → choisis le zip.

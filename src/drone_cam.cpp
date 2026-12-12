@@ -9,6 +9,8 @@
 // - Pendant le vol, les touches et boutons du drone sont retires au jeu : le personnage
 //   reste immobile. Le drone reste au-dessus du sol.
 // - Pendant le vol, le panneau CAMERA du jeu devient DRONE (meme style que les outils).
+// - Touches par defaut ci-dessus : modifiables dans Parametres > Commandes du jeu, section DRONE
+//   (dessinee par le mod apres MODE PHOTO), enregistrees dans %APPDATA%\Dirt Town\drone_cam.ini.
 //
 // Adresses (RVA, build 27184849), trouvees par desassemblage de dirttown.exe :
 // - Camera de la partie : objet de jeu + 0x34A80, meme format que la camera libre :
@@ -35,7 +37,7 @@
 namespace {
 
 constexpr char kTag[] = "drone-cam";
-constexpr char kVersion[] = "1.4.1";
+constexpr char kVersion[] = "1.4.2";
 // --- Adresses du jeu, une table par build (RVA dans dirttown.exe) ---
 struct Build {
     const char* id;
@@ -60,6 +62,15 @@ struct Build {
     uint32_t off_shoot_ctx;             // pile principale : lambda du declencheur
     uint32_t look_at_site, look_at;
     uint32_t units_begin, local_slot, first_walker, cam_state;
+    // Page Commandes du jeu (section DRONE) ; ctl_footer_site = 0 : pas de section sur ce build.
+    uint32_t ctl_footer_site, ctl_footer;   // appel du bas de page "Dirt Town (version)"
+    uint32_t text_style;                    // style de texte du jeu (police, taille, couleur)
+    uint32_t calc_text_a;                   // ImFont::CalcTextSizeA
+    uint32_t cursor_screen, dummy, window_draw_list, add_rect_filled, add_line, poly_fill, add_text_font;
+    uint32_t io_mouse;                      // ImGuiIO : MousePos (MouseDown[0] 8 octets plus loin)
+    uint32_t ctl_count_site, ctl_count;     // "{0} controls" d'une section affichee
+    uint32_t ctl_section_index;             // pile de la page : numero de la section (0..9)
+    uint32_t ctl_photo_section;             // numero de MODE PHOTO
 };
 
 constexpr Build kBuilds[] = {
@@ -73,7 +84,8 @@ constexpr Build kBuilds[] = {
      0x27A3350u,
      0x7C933Bu, 0x6494A0u, 0x7ABC60u, 0x796FC0u, 0x1B43BE0u, 0xA3Eu, 0x1880u,
      0x7C959Cu, 0xB8DE0u,
-     0x14EE0u, 0x153B4u, 0x14E10u, 0x1688u},
+     0x14EE0u, 0x153B4u, 0x14E10u, 0x1688u,
+     0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u},
     {"27290801", "669f09a3627b38e7ca06119b6f39a6220142ea0dd7d417cf2765d531291c73e1",
      0x6B1ABB12u, 0x2173000u, 0x1F44D8Du,
      0x178DBF0u, {0x889AE9u, 0x8A7616u, 0x90BA63u, 0x922AD0u}, 0x2134898u,
@@ -84,7 +96,10 @@ constexpr Build kBuilds[] = {
      0x211D5F0u,
      0x8A262Du, 0x7314C0u, 0x88E780u, 0x87FE40u, 0x1B95CE0u, 0u, 0x1980u,
      0x8A288Au, 0xDF9E0u,
-     0x15770u, 0x15C14u, 0x156A0u, 0x18A8u},
+     0x15770u, 0x15C14u, 0x156A0u, 0x18A8u,
+     0x11E6FCDu, 0x1268A40u, 0x1267990u, 0x17C8D30u,
+     0x175A6D0u, 0x17EA9D0u, 0x1755290u, 0x17B4720u, 0x17B4510u, 0x17B1D10u, 0x17C9DF0u, 0xF8u,
+     0x11E6D9Cu, 0x11D80A0u, 0xF8u, 9u},
 };
 Build B = kBuilds[0];   // build en cours, choisi au demarrage
 
@@ -216,12 +231,34 @@ void OpenOwnLog(const char* mod_dir)
 template<typename T>
 T Resolve(uint32_t rva) { return reinterpret_cast<T>(g_base + rva); }
 
+// Appel E8 deja detourne par un autre loader ou un autre mod (les deux loaders a la fois, par un
+// chargeur en chaine) : la cible est hors de l'image de dirttown.exe, sur leur relais. On s'accroche
+// alors par-dessus ce relais, qui appelle ensuite la vraie fonction. Une cible dans l'image qui n'est
+// pas la bonne reste refusee (autre build du jeu).
+uint32_t CurrentCallTarget(uint32_t site, uint32_t target)
+{
+    const uint8_t* p = g_base + site;
+    if (p[0] != 0xE8) return target;
+    const intptr_t cur = intptr_t(site) + 5 + *reinterpret_cast<const int32_t*>(p + 1);
+    if (cur == intptr_t(target)) return target;
+    const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(g_base + reinterpret_cast<const IMAGE_DOS_HEADER*>(g_base)->e_lfanew);
+    if (cur >= 0 && cur < intptr_t(nt->OptionalHeader.SizeOfImage)) return target;   // autre build : refus
+    if (cur < 0 || cur > 0xFFFFFFFFll) return target;
+    Log(DT_LOG_INFO, "appel %06X detourne par un autre loader (relais +0x%llX) : accroche par-dessus", site, (long long)cur);
+    return uint32_t(cur);
+}
+
 // Accroche d'un appel E8 du jeu, par le loader present (les deux verifient les octets).
 bool HostHook(uint32_t site, uint32_t target, void* fn, void** orig)
 {
-    if (g_api) return g_api->hook_call(site, target, fn, orig) == DT_MOD_OK;
-    if (g_ml) return g_ml->HookCall(kMlName, site, target, fn, orig) != 0;
-    return false;
+    auto call = [&](uint32_t t) {
+        if (g_api) return g_api->hook_call(site, t, fn, orig) == DT_MOD_OK;
+        if (g_ml) return g_ml->HookCall(kMlName, site, t, fn, orig) != 0;
+        return false;
+    };
+    if (call(target)) return true;   // cas normal, et chaine geree par le meme loader
+    const uint32_t relay = CurrentCallTarget(site, target);
+    return relay != target && call(relay);
 }
 
 template<typename T>
@@ -323,32 +360,102 @@ void SetChip(Chip& c, const char* key, const char* action)
     c.action = action;
 }
 
-// --- Clavier : memes touches physiques que le personnage ---
-// Positions physiques (codes de balayage) : W A S D en QWERTY = Z Q S D en AZERTY.
-// Espace monte, Ctrl gauche descend. Pendant le vol, ces touches sont retirees des
-// messages de la fenetre du jeu (SDL lit WM_KEYDOWN) : le personnage ne bouge pas.
-constexpr UINT kScFwd = 0x11, kScLeft = 0x1E, kScBack = 0x1F, kScRight = 0x20;
-constexpr UINT kScUp = 0x39, kScDown = 0x1D;
-constexpr UINT kScYawL = 0x10, kScYawR = 0x12;   // FPV : A/E en AZERTY, Q/E en QWERTY
-constexpr UINT kScPhoto = 0x19;                  // P (meme place en AZERTY et QWERTY)
-constexpr UINT kBlockedSc[] = {kScFwd, kScLeft, kScBack, kScRight, kScUp, kScDown, kScYawL, kScYawR, kScPhoto};
+// --- Affectations du drone : section DRONE de la page Commandes du jeu, gardees dans drone_cam.ini ---
+// Clavier : code de balayage (position physique : W A S D en QWERTY = Z Q S D en AZERTY), +0x100 pour
+// une touche etendue (fleches, Ctrl droit...), 0 = aucune. Manette : boutons XInput, tous enfonces
+// ensemble (L3+R3), 0 = aucun. Pendant le vol, les touches de deplacement et de photo sont retirees
+// des messages de la fenetre du jeu (SDL lit WM_KEYDOWN) : le personnage ne bouge pas.
+enum BindId { kBLaunch, kBMode, kBPhoto, kBHud, kBFast, kBFwd, kBBack, kBLeft, kBRight, kBUp, kBDown, kBYawL,
+              kBYawR, kBCount };
+static_assert(kBCount == kBindRows, "une ligne de texte par affectation");
+struct BindDef {
+    const char* ini;
+    uint16_t key;
+    uint16_t pad;
+    bool key_fixed;          // clavier non modifiable (H : touche du jeu lui-meme)
+    const char* pad_fixed;   // manette non modifiable : joystick ou gachette
+};
+constexpr BindDef kBindDefs[kBCount] = {
+    {"launch", 0x41, 0x00C0, false, nullptr},   // F7 ; L3 + R3
+    {"mode", 0x3D, 0x0020, false, nullptr},     // F3 ; View
+    {"photo", 0x19, 0x0200, false, nullptr},    // P ; RB
+    {"hud", 0x23, 0x0001, true, nullptr},       // H (le jeu) ; croix haut
+    {"fast", 0x2A, 0x0040, false, nullptr},     // Maj ; L3
+    {"forward", 0x11, 0, false, "LS / RS"},
+    {"back", 0x1F, 0, false, "LS / RS"},
+    {"left", 0x1E, 0, false, "LS / RS"},
+    {"right", 0x20, 0, false, "LS / RS"},
+    {"up", 0x39, 0, false, "RT"},               // Espace
+    {"down", 0x1D, 0, false, "LT"},             // Ctrl gauche
+    {"yaw_left", 0x10, 0, false, "LS"},         // A en AZERTY, Q en QWERTY
+    {"yaw_right", 0x12, 0, false, "LS"},
+};
+constexpr int kBlockedBinds[] = {kBFwd, kBBack, kBLeft, kBRight, kBUp, kBDown, kBYawL, kBYawR, kBPhoto};
+uint16_t g_bind_key[kBCount];
+uint16_t g_bind_pad[kBCount];
+char g_ini[MAX_PATH] = "";
+volatile LONG g_bind_capture = 0;   // page Commandes : 1 touche du clavier attendue, 2 bouton de la manette
+ULONGLONG g_ctl_seen = 0;          // derniere image de la page Commandes
+volatile LONG g_swallow_vk = 0;    // touche qui vient d'etre affectee : ses repetitions ne vont pas au jeu
 
-bool KeySc(UINT sc) { return Key(int(MapVirtualKeyW(sc, MAPVK_VSC_TO_VK))); }
+UINT BindVk(uint16_t k)
+{
+    if (!k) return 0;
+    return (k & 0x100) ? MapVirtualKeyW(0xE000u | (k & 0xFF), MAPVK_VSC_TO_VK_EX) : MapVirtualKeyW(k & 0xFF, MAPVK_VSC_TO_VK);
+}
+bool BindKey(int b) { const UINT vk = BindVk(g_bind_key[b]); return vk && Key(int(vk)); }
+bool BindPad(int b, WORD buttons) { const WORD m = g_bind_pad[b]; return m && (buttons & m) == m; }
+bool KeyCodeDown(uint16_t k) { const UINT vk = BindVk(k); return vk && Key(int(vk)); }
+
+void BindsLoad()
+{
+    for (int b = 0; b < kBCount; ++b) {
+        g_bind_key[b] = kBindDefs[b].key;
+        g_bind_pad[b] = kBindDefs[b].pad;
+        if (!g_ini[0]) continue;
+        if (!kBindDefs[b].key_fixed)
+            g_bind_key[b] = uint16_t(GetPrivateProfileIntA("keys", kBindDefs[b].ini, kBindDefs[b].key, g_ini) & 0x1FF);
+        if (!kBindDefs[b].pad_fixed)
+            g_bind_pad[b] = uint16_t(GetPrivateProfileIntA("pad", kBindDefs[b].ini, kBindDefs[b].pad, g_ini));
+    }
+}
+
+void BindsSave()
+{
+    if (!g_ini[0]) return;
+    char v[16];
+    for (int b = 0; b < kBCount; ++b) {
+        if (!kBindDefs[b].key_fixed) {
+            _snprintf_s(v, sizeof(v), _TRUNCATE, "%u", unsigned(g_bind_key[b]));
+            WritePrivateProfileStringA("keys", kBindDefs[b].ini, v, g_ini);
+        }
+        if (!kBindDefs[b].pad_fixed) {
+            _snprintf_s(v, sizeof(v), _TRUNCATE, "%u", unsigned(g_bind_pad[b]));
+            WritePrivateProfileStringA("pad", kBindDefs[b].ini, v, g_ini);
+        }
+    }
+}
 
 HWND g_game_wnd = nullptr;
 WNDPROC g_wndproc_orig = nullptr;
 
 bool IsBlockedKey(LPARAM lp)
 {
-    const UINT sc = UINT(lp >> 16) & 0xFF;
-    const bool extended = (lp >> 24) & 1;
-    if (extended) return false;   // Ctrl droit, fleches... restent au jeu
-    for (UINT b : kBlockedSc) if (sc == b) return true;
+    const uint16_t k = uint16_t((lp >> 16) & 0xFF) | (((lp >> 24) & 1) ? 0x100 : 0);
+    for (int b : kBlockedBinds) if (g_bind_key[b] && g_bind_key[b] == k) return true;
     return false;
 }
 
 LRESULT CALLBACK GameWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 {
+    // Page Commandes : pendant une affectation, aucune touche pour le jeu (Echap ne ferme pas le menu) ;
+    // la touche affectee reste au mod jusqu'a son relachement.
+    if (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) {
+        if (g_bind_capture) return 0;
+        if (g_swallow_vk && LONG(wp) == g_swallow_vk) return 0;
+    } else if ((msg == WM_KEYUP || msg == WM_SYSKEYUP) && g_swallow_vk && LONG(wp) == g_swallow_vk) {
+        InterlockedExchange(&g_swallow_vk, 0);
+    }
     if (g_deployed && msg == WM_KEYDOWN && wp == 'H' && !(lp & (LPARAM(1) << 30)))
         ++g_hud_toggles;   // H au clavier pendant le vol
     if (g_deployed && (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) && IsBlockedKey(lp))
@@ -397,45 +504,81 @@ bool g_hud_down = false;
 void ReleaseBlockedKeys()
 {
     if (!g_game_wnd || !g_wndproc_orig) return;
-    for (UINT sc : kBlockedSc) {
-        if (!KeySc(sc)) continue;
-        const WPARAM vk = MapVirtualKeyW(sc, MAPVK_VSC_TO_VK);
-        const LPARAM lp = LPARAM(1) | (LPARAM(sc) << 16) | (LPARAM(1) << 30) | (LPARAM(1) << 31);
+    for (int b : kBlockedBinds) {
+        if (!BindKey(b)) continue;
+        const uint16_t k = g_bind_key[b];
+        const WPARAM vk = BindVk(k);
+        const LPARAM lp = LPARAM(1) | (LPARAM(k & 0xFF) << 16) | (LPARAM((k >> 8) & 1) << 24) | (LPARAM(1) << 30) |
+                          (LPARAM(1) << 31);
         CallWindowProcW(g_wndproc_orig, g_game_wnd, WM_KEYUP, vk, lp);
     }
 }
 
-// Noms des touches selon la disposition du clavier : "ZQSD" ou "WASD", "Espace/Ctrl"...
-char g_key_move[8] = "WASD";
-char g_key_yaw[8] = "Q/E";
+// Noms des touches selon la disposition du clavier ("ZQSD" ou "WASD", "Espace"...) et des boutons,
+// pour le panneau DRONE et la page Commandes. Recalcules a chaque changement d'affectation.
+char g_key_move[64] = "WASD";
+char g_key_yaw[48] = "Q/E";
 char g_key_updown[64] = "Ctrl/Space";
+char g_key_name[kBCount][32];   // nom de chaque touche du clavier ("" : aucune)
+char g_pad_name[kBCount][32];   // nom de chaque combinaison de la manette
 
-void KeyName(UINT sc, char* out, int size)
+void KeyName(uint16_t k, char* out, int size)
 {
     wchar_t w[32];
-    if (!GetKeyNameTextW(LONG(sc << 16), w, 32)) w[0] = 0;
+    if (!k || !GetKeyNameTextW(LONG(k & 0xFF) << 16 | ((k & 0x100) ? (1L << 24) : 0), w, 32)) w[0] = 0;
     if (!WideCharToMultiByte(CP_UTF8, 0, w, -1, out, size, nullptr, nullptr)) out[0] = 0;
+}
+
+void PadName(uint16_t m, char* out, int size)
+{
+    static const struct { WORD bit; const char* name; } kNames[] = {
+        {0x0040, "L3"}, {0x0080, "R3"}, {0x0100, "LB"}, {0x0200, "RB"}, {0x1000, "A"}, {0x2000, "B"},
+        {0x4000, "X"}, {0x8000, "Y"}, {0x0020, "View"}, {0x0010, "Menu"}, {0x0001, "D-pad up"},
+        {0x0002, "D-pad down"}, {0x0004, "D-pad left"}, {0x0008, "D-pad right"}};
+    out[0] = 0;
+    for (const auto& n : kNames) {
+        if (!(m & n.bit)) continue;
+        if (out[0]) strncat_s(out, size, "+", _TRUNCATE);
+        strncat_s(out, size, n.name, _TRUNCATE);
+    }
+}
+
+// Lettre de la touche si c'est un caractere simple, sinon son nom.
+void KeyShort(uint16_t k, char* out, int size)
+{
+    const UINT ch = k ? MapVirtualKeyW(BindVk(k), MAPVK_VK_TO_CHAR) & 0x7FFF : 0;
+    if (ch > 32 && ch < 127) _snprintf_s(out, size, _TRUNCATE, "%c", char(ch));
+    else KeyName(k, out, size);
+    if (!out[0]) _snprintf_s(out, size, _TRUNCATE, "-");
 }
 
 void UpdateKeyNames()
 {
-    const UINT move[4] = {kScFwd, kScLeft, kScBack, kScRight};
-    for (int i = 0; i < 4; ++i) {
-        const UINT ch = MapVirtualKeyW(MapVirtualKeyW(move[i], MAPVK_VSC_TO_VK), MAPVK_VK_TO_CHAR) & 0x7FFF;
-        g_key_move[i] = (ch > 32 && ch < 127) ? char(ch) : "WASD"[i];
+    for (int b = 0; b < kBCount; ++b) {
+        KeyName(g_bind_key[b], g_key_name[b], sizeof(g_key_name[b]));
+        PadName(g_bind_pad[b], g_pad_name[b], sizeof(g_pad_name[b]));
     }
-    g_key_move[4] = 0;
-    const UINT yl = MapVirtualKeyW(MapVirtualKeyW(kScYawL, MAPVK_VSC_TO_VK), MAPVK_VK_TO_CHAR) & 0x7FFF;
-    const UINT yr = MapVirtualKeyW(MapVirtualKeyW(kScYawR, MAPVK_VSC_TO_VK), MAPVK_VK_TO_CHAR) & 0x7FFF;
-    g_key_yaw[0] = (yl > 32 && yl < 127) ? char(yl) : 'Q';
-    g_key_yaw[1] = '/';
-    g_key_yaw[2] = (yr > 32 && yr < 127) ? char(yr) : 'E';
-    g_key_yaw[3] = 0;
+    char f[16], l[16], bk[16], r[16];
+    KeyShort(g_bind_key[kBFwd], f, sizeof(f));
+    KeyShort(g_bind_key[kBLeft], l, sizeof(l));
+    KeyShort(g_bind_key[kBBack], bk, sizeof(bk));
+    KeyShort(g_bind_key[kBRight], r, sizeof(r));
+    if (!f[1] && !l[1] && !bk[1] && !r[1]) _snprintf_s(g_key_move, sizeof(g_key_move), _TRUNCATE, "%s%s%s%s", f, l, bk, r);
+    else _snprintf_s(g_key_move, sizeof(g_key_move), _TRUNCATE, "%s/%s/%s/%s", f, l, bk, r);
+    KeyShort(g_bind_key[kBYawL], l, sizeof(l));
+    KeyShort(g_bind_key[kBYawR], r, sizeof(r));
+    _snprintf_s(g_key_yaw, sizeof(g_key_yaw), _TRUNCATE, "%s/%s", l, r);
     char down[24], up[24];
-    KeyName(kScDown, down, sizeof(down));
-    KeyName(kScUp, up, sizeof(up));
-    _snprintf_s(g_key_updown, sizeof(g_key_updown), _TRUNCATE, "%s/%s",
-                down[0] ? down : "Ctrl", up[0] ? up : "Space");
+    KeyName(g_bind_key[kBDown], down, sizeof(down));
+    KeyName(g_bind_key[kBUp], up, sizeof(up));
+    _snprintf_s(g_key_updown, sizeof(g_key_updown), _TRUNCATE, "%s/%s", down[0] ? down : "-", up[0] ? up : "-");
+}
+
+// Nom affiche d'une touche du panneau : manette ou clavier, "-" si aucune.
+const char* ChipKey(bool pad, int b)
+{
+    const char* n = pad ? g_pad_name[b] : g_key_name[b];
+    return n[0] ? n : "-";
 }
 
 struct ChipList {
@@ -494,13 +637,19 @@ DWORD WINAPI PadGetState(DWORD index, PadState* s)
                            s->buttons != 0 || s->lt > 40 || s->rt > 40;
         if (moved) g_pad_last_use = GetTickCount64();
     }
+    if (g_bind_capture == 2) {   // page Commandes : bouton en cours d'affectation, rien pour le jeu
+        s->buttons = 0;
+        s->packet ^= 0x80000000u;
+    }
     if (g_flying) {
         s->lx = 0;
         s->ly = 0;
         s->lt = 0;   // gachettes = descendre/monter du drone
         s->rt = 0;
         if (g_fpv) { s->rx = 0; s->ry = 0; }   // FPV : le joystick droit pilote le drone
-        s->buttons &= ~kPadDroneButtons;
+        WORD block = kPadDroneButtons;
+        for (int b = 0; b < kBCount; ++b) block |= g_bind_pad[b];
+        s->buttons &= ~block;
         s->packet ^= 0x80000000u;   // SDL ignore un paquet inchange : on le marque comme nouveau
     }
     return r;
@@ -753,9 +902,9 @@ DroneInput ReadInput(float dt)
 {
     DroneInput in{};
     const PadState pad = g_pad_ok ? g_pad : PadState{};
-    const bool kf = KeySc(kScFwd), kb = KeySc(kScBack), kr = KeySc(kScRight), kl = KeySc(kScLeft);
-    const bool ku = KeySc(kScUp), kd = Key(VK_LCONTROL);
-    in.fast = Key(VK_SHIFT) || (pad.buttons & kPadL3);
+    const bool kf = BindKey(kBFwd), kb = BindKey(kBBack), kr = BindKey(kBRight), kl = BindKey(kBLeft);
+    const bool ku = BindKey(kBUp), kd = BindKey(kBDown);
+    in.fast = BindKey(kBFast) || BindPad(kBFast, pad.buttons);
     g_fast = in.fast;
     // Stabilise : joystick gauche / touches de marche, RT-LT / Espace-Ctrl.
     in.fwd = Clamp(float(kf) - float(kb) + StickAxis(pad.ly), -1, 1);
@@ -765,7 +914,7 @@ DroneInput ReadInput(float dt)
     //       Clavier : Z/S tangage, Q/D roulis, A/E lacet, Espace/Ctrl = gaz +/-.
     const float kp = KeyAxis(g_kpitch, kf, kb, dt);
     const float kr2 = KeyAxis(g_kroll, kr, kl, dt);
-    const float ky = KeyAxis(g_kyaw, KeySc(kScYawR), KeySc(kScYawL), dt);
+    const float ky = KeyAxis(g_kyaw, BindKey(kBYawR), BindKey(kBYawL), dt);
     in.pitch = Clamp(kp + StickAxis(pad.ry), -1, 1);
     in.roll = Clamp(kr2 + StickAxis(pad.rx), -1, 1);
     in.yaw = Clamp(ky + StickAxis(pad.lx), -1, 1);
@@ -1007,7 +1156,7 @@ void RowHideHook(void* ctx, const char* id, const char* label, const char* value
         if (chips)
             for (Chip* c = chips->begin; c != chips->end && n < 5; ++c)
                 l.items[n++] = *c;   // copie simple : les textes restent ceux du jeu
-        SetChip(l.items[n++], PadInUse() ? "L3+R3" : "F7", g_lang->act_launch);
+        SetChip(l.items[n++], ChipKey(PadInUse(), kBLaunch), g_lang->act_launch);
         l.Set(n);
         GreyRow(ctx, id, label, value, w, &l.vec);
         return;
@@ -1034,16 +1183,16 @@ void RowHideHook(void* ctx, const char* id, const char* label, const char* value
     } else {
         SetChip(a.items[0], pad ? "LT/RT" : g_key_updown, t->act_updown);
         SetChip(b.items[0], pad ? "LS" : g_key_move, t->act_move);
-        SetChip(c.items[0], pad ? "L3" : t->key_fast, t->act_fast);
+        SetChip(c.items[0], ChipKey(pad, kBFast), t->act_fast);
     }
     a.Set(1); b.Set(1); c.Set(1);
-    SetChip(d.items[0], pad ? "L3+R3" : "F7", t->act_land);
-    SetChip(d.items[1], pad ? "D-pad up" : "H", "HUD");
+    SetChip(d.items[0], ChipKey(pad, kBLaunch), t->act_land);
+    SetChip(d.items[1], ChipKey(pad, kBHud), "HUD");
     d.Set(2);
-    SetChip(e.items[0], pad ? "View" : "F3", t->act_mode); e.Set(1);
-    SetChip(f.items[0], pad ? "View" : "F3", t->act_mode); f.Set(1);
+    SetChip(e.items[0], ChipKey(pad, kBMode), t->act_mode); e.Set(1);
+    SetChip(f.items[0], ChipKey(pad, kBMode), t->act_mode); f.Set(1);
     ChipList ph;
-    SetChip(ph.items[0], pad ? "RB" : "P", t->act_photo); ph.Set(1);
+    SetChip(ph.items[0], ChipKey(pad, kBPhoto), t->act_photo); ph.Set(1);
     const bool flash = g_photo_flash && GetTickCount64() - g_photo_flash < 1500;
 
     // Lignes grises : mesures. Lignes d'etat : vertes si actives (comme AUTO des engins).
@@ -1088,9 +1237,10 @@ void DrawFallbackPanel()
     }
     static char text[512];
     _snprintf_s(text, sizeof(text), _TRUNCATE,
-        "%s %.1f m  |  %s %.1f m  |  %s %.1f m\n%s  %s  %s  F7",
+        "%s %.1f m  |  %s %.1f m  |  %s %.1f m\n%s  %s  %s  %s",
         g_lang->altitude, g_last_cam.y, g_lang->ground, g_ground,
-        g_lang->height, g_last_cam.y - g_ground, g_key_move, g_key_updown, g_lang->key_fast);
+        g_lang->height, g_last_cam.y - g_ground, g_key_move, g_key_updown, ChipKey(false, kBFast),
+        ChipKey(false, kBLaunch));
     alignas(16) unsigned char card[64]{};
     begin_card(card, 0, 0.6f, 1, 0);
     const float unit = font_size();
@@ -1128,9 +1278,9 @@ void RenderHook()
     if (g_ready) {
         InstallPadHook();
         InstallKeyFilter();
+        if (g_bind_capture && GetTickCount64() - g_ctl_seen > 300) InterlockedExchange(&g_bind_capture, 0);
         // F7 au clavier, ou clic des deux joysticks (L3 + R3) a la manette.
-        const bool pad_toggle = g_pad_ok && (g_pad.buttons & (kPadL3 | kPadR3)) == (kPadL3 | kPadR3);
-        const bool f7 = Key(VK_F7) || pad_toggle;
+        const bool f7 = BindKey(kBLaunch) || (g_pad_ok && BindPad(kBLaunch, g_pad.buttons));
         if (f7 && !g_f7_down) {
             if (g_deployed) {
                 g_deployed = false;
@@ -1149,11 +1299,11 @@ void RenderHook()
         }
         g_f7_down = f7;
         // F3 ou View : drone stabilise <-> FPV (pendant le vol).
-        const bool mode = Key(VK_F3) || (g_pad_ok && (g_pad.buttons & kPadView));
+        const bool mode = BindKey(kBMode) || (g_pad_ok && BindPad(kBMode, g_pad.buttons));
         if (mode && !g_mode_down && g_deployed) g_fpv_request = !g_fpv_request;
         g_mode_down = mode;
         // RB ou P pendant le vol : photo avec l'appareil du jeu (PhotoStep).
-        const bool photo = g_deployed && (KeySc(kScPhoto) || (g_pad_ok && (g_pad.buttons & kPadRB)));
+        const bool photo = g_deployed && (BindKey(kBPhoto) || (g_pad_ok && BindPad(kBPhoto, g_pad.buttons)));
         if (photo && !g_photo_down && g_flying) g_photo_request = true;
         g_photo_down = photo;
         if (g_hud_restore) {   // H enfonce puis relache a l'image suivante
@@ -1161,7 +1311,7 @@ void RenderHook()
             --g_hud_restore;
         }
         // Croix haut pendant le vol : touche H du jeu (afficher/masquer le HUD).
-        const bool hud = g_deployed && g_pad_ok && (g_pad.buttons & kPadUp);
+        const bool hud = g_deployed && g_pad_ok && BindPad(kBHud, g_pad.buttons);
         if (hud != g_hud_down) {
             SendGameKey('H', hud);
             if (hud) ++g_hud_toggles;
@@ -1196,6 +1346,332 @@ bool SelectBuildInMemory()
 }
 
 // Partie commune aux deux loaders : adresses + accroches. false = rien n'est actif.
+// --- Section DRONE de la page Commandes du jeu ---
+// Accroche du bas de page (B.ctl_footer, "Dirt Town (version)") : la carte se dessine juste avant,
+// apres la derniere section du jeu (MODE PHOTO), dans la meme fenetre : elle defile avec la page.
+// Meme mise en page que les sections du jeu (mesuree a l'echelle d'interface 200 %).
+using CtlFooterFn = void (*)(void*, void*, void*, void*);
+CtlFooterFn ctl_footer_chain = nullptr;
+struct TextStyle { void* font; float size; uint32_t col; };
+bool g_ctl_open = false;          // carte depliee (drone_cam.ini)
+int g_cap_row = -1;               // affectation en cours : ligne et colonne (0 clavier, 1 manette)
+int g_cap_col = 0;
+bool g_cap_held[256];             // touches deja enfoncees au debut de l'affectation
+WORD g_cap_mask = 0;              // manette : boutons appuyes ensemble
+bool g_cap_wait = false;          // manette : on attend d'abord que tout soit relache
+bool g_cap_esc = false;
+bool g_mouse_was_down = false;
+
+constexpr uint32_t Rgb(int r, int g, int b, int a = 255) { return uint32_t(a) << 24 | uint32_t(b) << 16 | uint32_t(g) << 8 | uint32_t(r); }
+
+TextStyle Style(uint32_t id)
+{
+    TextStyle st{};
+    reinterpret_cast<void* (*)(TextStyle*, uint32_t)>(g_base + B.text_style)(&st, id);
+    return st;
+}
+
+Point TextSize(const TextStyle& st, const char* t, float wrap)
+{
+    using Fn = Point (*)(void*, float, float, float, const char*, const char*, const char**, void*, int);
+    return reinterpret_cast<Fn>(g_base + B.calc_text_a)(st.font, st.size, 3.4e38f, wrap, t, t + strlen(t), nullptr, nullptr, 0);
+}
+
+void UiRect(void* dl, float x0, float y0, float x1, float y1, uint32_t c)
+{
+    const Point a{x0, y0}, b{x1, y1};
+    reinterpret_cast<void (*)(void*, const Point*, const Point*, uint32_t, float, int)>(g_base + B.add_rect_filled)(dl, &a, &b, c, 0.0f, 0);
+}
+
+void UiLine(void* dl, float x0, float y0, float x1, float y1, uint32_t c, float th)
+{
+    const Point a{x0, y0}, b{x1, y1};
+    reinterpret_cast<void (*)(void*, const Point*, const Point*, uint32_t, float)>(g_base + B.add_line)(dl, &a, &b, c, th);
+}
+
+void UiTri(void* dl, Point a, Point b, Point c, uint32_t col)   // sens horaire a l'ecran
+{
+    const Point pts[3] = {a, b, c};
+    reinterpret_cast<void (*)(void*, const Point*, int, uint32_t)>(g_base + B.poly_fill)(dl, pts, 3, col);
+}
+
+void UiText(void* dl, const TextStyle& st, float x, float y, uint32_t col, const char* t, float wrap, const float* clip)
+{
+    const Point p{x, y};
+    reinterpret_cast<void (*)(void*, void*, float, const Point*, uint32_t, const char*, const char*, float, const float*)>(
+        g_base + B.add_text_font)(dl, st.font, st.size, &p, col, t, t + strlen(t), wrap, clip);
+}
+
+void CaptureStop()
+{
+    g_cap_row = -1;
+    InterlockedExchange(&g_bind_capture, 0);
+}
+
+void CaptureStart(int row, int col)
+{
+    g_cap_row = row;
+    g_cap_col = col;
+    for (int vk = 0; vk < 256; ++vk) g_cap_held[vk] = Key(vk);
+    g_cap_mask = 0;
+    g_cap_wait = true;
+    g_cap_esc = true;   // Echap deja enfonce : attendre qu'il soit relache
+    InterlockedExchange(&g_bind_capture, col == 0 ? 1 : 2);
+}
+
+void BindAssign(int row, int col, uint16_t value)
+{
+    if (col == 0) {
+        for (int b = 0; b < kBCount; ++b)   // une touche ne sert qu'a une commande
+            if (b != row && value && !kBindDefs[b].key_fixed && g_bind_key[b] == value) g_bind_key[b] = 0;
+        g_bind_key[row] = value;
+    } else {
+        for (int b = 0; b < kBCount; ++b)
+            if (b != row && value && !kBindDefs[b].pad_fixed && g_bind_pad[b] == value) g_bind_pad[b] = 0;
+        g_bind_pad[row] = value;
+    }
+    BindsSave();
+    UpdateKeyNames();
+    Log(DT_LOG_INFO, "commandes : %s %s = %u", kBindDefs[row].ini, col == 0 ? "clavier" : "manette", unsigned(value));
+}
+
+// Une image d'affectation : premiere touche (ou combinaison de boutons) nouvellement appuyee.
+// Echap annule, Suppr / Retour arriere efface.
+void CaptureStep()
+{
+    if (g_cap_row < 0) return;
+    const bool esc = Key(VK_ESCAPE);
+    if (esc && !g_cap_esc) { CaptureStop(); g_cap_esc = esc; return; }
+    g_cap_esc = esc;
+    if (g_cap_col == 0) {
+        for (int vk = 8; vk < 255; ++vk) {
+            if (vk == VK_SHIFT || vk == VK_CONTROL || vk == VK_MENU || vk == VK_ESCAPE || vk == VK_LWIN || vk == VK_RWIN)
+                continue;
+            const bool d = Key(vk);
+            const bool fresh = d && !g_cap_held[vk];
+            g_cap_held[vk] = d;
+            if (!fresh) continue;
+            if (vk == VK_DELETE || vk == VK_BACK) {
+                BindAssign(g_cap_row, 0, 0);
+            } else {
+                const UINT sc = MapVirtualKeyW(UINT(vk), MAPVK_VK_TO_VSC_EX);
+                if (!(sc & 0xFF)) continue;
+                const uint16_t k = uint16_t((sc & 0xFF) | (((sc >> 8) & 0xFF) ? 0x100 : 0));
+                BindAssign(g_cap_row, 0, k);
+            }
+            InterlockedExchange(&g_swallow_vk, vk);
+            CaptureStop();
+            return;
+        }
+    } else {
+        if (Key(VK_DELETE) && !g_cap_held[VK_DELETE]) { BindAssign(g_cap_row, 1, 0); CaptureStop(); return; }
+        const WORD btn = g_pad_ok ? g_pad.buttons : 0;
+        if (g_cap_wait) {
+            if (!btn) g_cap_wait = false;
+        } else if (btn) {
+            g_cap_mask |= btn;
+        } else if (g_cap_mask) {
+            BindAssign(g_cap_row, 1, g_cap_mask);
+            CaptureStop();
+        }
+    }
+}
+
+void DrawDroneControls()
+{
+    const Point o = reinterpret_cast<Point (*)()>(g_base + B.cursor_screen)();
+    const Point avail = reinterpret_cast<Point (*)()>(g_base + B.available)();
+    void* dl = reinterpret_cast<void* (*)()>(g_base + B.window_draw_list)();
+    const float u = reinterpret_cast<float (*)()>(g_base + B.font_size)();
+    if (!dl || u < 4 || avail.x < u * 12) return;
+    if (g_cap_row >= 0 && !g_bind_capture) g_cap_row = -1;   // page fermee pendant une affectation
+    static ULONGLONG lang_check = 0;   // langue changee dans les parametres : on suit (toutes les 2 s)
+    if (GetTickCount64() - lang_check > 2000) {
+        lang_check = GetTickCount64();
+        LoadGameLanguage();
+    }
+    g_ctl_seen = GetTickCount64();
+    CaptureStep();
+    const size_t li = size_t(g_lang - kLangs) < sizeof(kBindLangs) / sizeof(kBindLangs[0]) ? size_t(g_lang - kLangs) : 0;
+    const BindText& bt = kBindLangs[li];
+    const TextStyle st_title = Style(1), st_count = Style(4), st_sum = Style(5), st_label = Style(2), st_desc = Style(4),
+                    st_key = Style(3);
+    const float x0 = o.x, x1 = o.x + avail.x, W = avail.x;
+    const uint32_t bg = Rgb(238, 229, 197), border = Rgb(196, 182, 143), sep = Rgb(222, 210, 172);
+    const uint32_t dark = st_title.col ? st_title.col : Rgb(42, 35, 24), grey = Rgb(150, 138, 110);
+
+    // Souris du jeu (ImGui) ; seulement dans la partie visible de la fenetre (rectangle de coupe).
+    const auto* io = static_cast<const uint8_t*>(reinterpret_cast<void* (*)()>(g_base + B.get_io)());
+    const Point m = *reinterpret_cast<const Point*>(io + B.io_mouse);
+    const bool down = io[B.io_mouse + 8] != 0;
+    const bool click = down && !g_mouse_was_down;
+    g_mouse_was_down = down;
+    float clip[4] = {x0, -1e9f, x1, 1e9f};
+    __try {
+        const float* c = reinterpret_cast<const float*>(static_cast<uint8_t*>(dl) + 0x60);
+        if (c[0] > -1 && c[2] > c[0] + 100 && c[3] > c[1] && c[2] < 20000 && c[3] < 20000) memcpy(clip, c, sizeof(clip));
+    } __except (EXCEPTION_EXECUTE_HANDLER) {}
+    const bool mouse_ok = m.x >= clip[0] && m.x <= clip[2] && m.y >= clip[1] && m.y <= clip[3];
+    auto hover = [&](float ax, float ay, float bx, float by) { return mouse_ok && m.x >= ax && m.x < bx && m.y >= ay && m.y < by; };
+
+    // Colonnes (fractions de la largeur, comme le jeu) et hauteur des lignes.
+    const float lab_x = x0 + 2.1f * u, kb_x = x0 + W * 0.282f, kb_w = W * 0.13f, pad_x = x0 + W * 0.495f,
+                pad_w = W * 0.149f, rst_x = x0 + W * 0.94f;
+    const float wrap = kb_x - lab_x - 0.6f * u;
+    float row_h[kBCount];
+    const float head_closed = 2.25f * u, head_open = 2.5f * u;
+    float h = head_closed;
+    if (g_ctl_open) {
+        h = head_open + 0.4f * u;
+        for (int i = 0; i < kBCount; ++i) {
+            const float lh = TextSize(st_label, bt.label[i], wrap).y;
+            const float dh = TextSize(st_desc, bt.desc[i], wrap).y;
+            row_h[i] = 0.7f * u + lh + dh;
+            if (row_h[i] < 2.0f * u) row_h[i] = 2.0f * u;
+            h += row_h[i];
+        }
+    }
+    const float top = o.y, bt_ = 0.075f * u;
+    UiRect(dl, x0, top, x1, top + h, bg);
+    UiRect(dl, x0, top, x1, top + bt_, border);
+    UiRect(dl, x0, top + h - bt_, x1, top + h, border);
+    UiRect(dl, x0, top, x0 + bt_, top + h, border);
+    UiRect(dl, x1 - bt_, top, x1, top + h, border);
+
+    // En-tete : triangle, titre, nombre de commandes ; repliee : resume des touches.
+    const float hc = top + head_closed * 0.5f;
+    const float tx = x0 + 1.15f * u, ts = 0.2f * u;
+    if (g_ctl_open) UiTri(dl, {tx - ts, hc - ts * 0.6f}, {tx + ts, hc - ts * 0.6f}, {tx, hc + ts * 0.8f}, dark);
+    else UiTri(dl, {tx - ts * 0.6f, hc - ts}, {tx + ts * 0.8f, hc}, {tx - ts * 0.6f, hc + ts}, dark);
+    const char* title = g_lang->title;
+    UiText(dl, st_title, lab_x, hc - st_title.size * 0.55f, dark, title, 0.0f, nullptr);
+    char count[64];
+    _snprintf_s(count, sizeof(count), _TRUNCATE, bt.count, int(kBCount));
+    const float cx = lab_x + TextSize(st_title, title, 0.0f).x + 0.6f * u;
+    UiText(dl, st_count, cx, hc - st_count.size * 0.4f, st_count.col, count, 0.0f, nullptr);
+    if (!g_ctl_open) {
+        char sum[1024] = "";
+        for (int i = 0; i < kBCount; ++i) {
+            if (!g_key_name[i][0]) continue;
+            if (sum[0]) strncat_s(sum, sizeof(sum), "  ·  ", _TRUNCATE);
+            strncat_s(sum, sizeof(sum), bt.label[i], _TRUNCATE);
+            strncat_s(sum, sizeof(sum), " ", _TRUNCATE);
+            strncat_s(sum, sizeof(sum), g_key_name[i], _TRUNCATE);
+        }
+        const float sx = cx + TextSize(st_count, count, 0.0f).x + 0.8f * u;
+        const float sclip[4] = {sx, top, x1 - 0.7f * u, top + head_closed};
+        UiText(dl, st_sum, sx, hc - st_sum.size * 0.45f, st_sum.col, sum, 0.0f, sclip);
+    }
+    if (click && hover(x0, top, x1, top + head_closed)) {
+        g_ctl_open = !g_ctl_open;
+        CaptureStop();
+        if (g_ini[0]) WritePrivateProfileStringA("menu", "open", g_ctl_open ? "1" : "0", g_ini);
+    }
+
+    // Lignes : nom et description, case clavier, case manette (joysticks : rien), retour par defaut.
+    bool clicked_field = false;
+    if (g_ctl_open) {
+        const char* fixed = bt.fixed;
+        float y = top + head_open;
+        for (int i = 0; i < kBCount; ++i) {
+            const float rh = row_h[i];
+            UiText(dl, st_label, lab_x, y + 0.3f * u, dark, bt.label[i], wrap, nullptr);
+            const float lh = TextSize(st_label, bt.label[i], wrap).y;
+            UiText(dl, st_desc, lab_x, y + 0.3f * u + lh, st_desc.col, bt.desc[i], wrap, nullptr);
+            for (int col = 0; col < 2; ++col) {
+                const float fx = col == 0 ? kb_x : pad_x, fw = col == 0 ? kb_w : pad_w;
+                const bool is_fixed = col == 0 ? kBindDefs[i].key_fixed : kBindDefs[i].pad_fixed != nullptr;
+                const char* txt = col == 0 ? g_key_name[i] : (is_fixed ? kBindDefs[i].pad_fixed : g_pad_name[i]);
+                const float ty = y + 0.35f * u, uy = ty + st_key.size + 0.3f * u;
+                const bool capturing = g_cap_row == i && g_cap_col == col;
+                const bool hov = !is_fixed && hover(fx - 0.2f * u, y + 0.15f * u, fx + fw, uy + 0.1f * u);
+                if (capturing) {
+                    UiRect(dl, fx - 0.2f * u, y + 0.15f * u, fx + fw, uy, Rgb(246, 236, 205));
+                    const uint32_t red = Rgb(192, 57, 43);
+                    UiLine(dl, fx - 0.2f * u, y + 0.15f * u, fx + fw, y + 0.15f * u, red, 2.5f);
+                    UiLine(dl, fx - 0.2f * u, uy, fx + fw, uy, red, 2.5f);
+                    UiLine(dl, fx - 0.2f * u, y + 0.15f * u, fx - 0.2f * u, uy, red, 2.5f);
+                    UiLine(dl, fx + fw, y + 0.15f * u, fx + fw, uy, red, 2.5f);
+                    const bool blink = (GetTickCount64() / 400) % 2 == 0;
+                    UiText(dl, st_key, fx, ty, dark, blink ? "..." : "", 0.0f, nullptr);
+                } else {
+                    if (hov) UiRect(dl, fx - 0.2f * u, y + 0.15f * u, fx + fw, uy, Rgb(230, 218, 182));
+                    const uint32_t tc = is_fixed ? grey : dark;
+                    const float fclip[4] = {fx - 0.2f * u, y, fx + fw, y + rh};
+                    UiText(dl, st_key, fx, ty, txt && txt[0] ? tc : grey, txt && txt[0] ? txt : "-", 0.0f, fclip);
+                    if (!is_fixed) UiRect(dl, fx - 0.2f * u, uy - 0.07f * u, fx + fw, uy, border);
+                }
+                if (is_fixed && hover(fx - 0.2f * u, y, fx + fw, y + rh))   // case fixe : le texte du jeu
+                    UiText(dl, st_desc, fx, uy + 0.05f * u, st_desc.col, fixed, 0.0f, nullptr);
+                if (click && hov) {
+                    clicked_field = true;
+                    if (capturing) CaptureStop();
+                    else CaptureStart(i, col);
+                }
+            }
+            // Retour au reglage par defaut (fleche en cercle), si la ligne a change.
+            const bool changed = g_bind_key[i] != kBindDefs[i].key || g_bind_pad[i] != kBindDefs[i].pad;
+            if (changed) {
+                const float rcx = rst_x, rcy = y + 0.35f * u + st_key.size * 0.55f, r = 0.32f * u;
+                const bool rh_ov = hover(rcx - r * 1.6f, rcy - r * 1.6f, rcx + r * 1.6f, rcy + r * 1.6f);
+                const uint32_t ic = rh_ov ? Rgb(192, 57, 43) : dark;
+                Point prev{};
+                for (int k = 0; k <= 14; ++k) {   // arc de 300 degres, ouvert en haut a droite
+                    const float a = -1.2f + 5.24f * float(k) / 14.0f;
+                    const Point p{rcx + r * cosf(a), rcy + r * sinf(a)};
+                    if (k) UiLine(dl, prev.x, prev.y, p.x, p.y, ic, 2.5f);
+                    prev = p;
+                }
+                const float ea = -1.2f + 5.24f;
+                const Point e{rcx + r * cosf(ea), rcy + r * sinf(ea)};
+                UiTri(dl, {e.x - r * 0.45f, e.y - r * 0.15f}, {e.x + r * 0.35f, e.y - r * 0.55f}, {e.x + r * 0.2f, e.y + r * 0.35f}, ic);
+                if (click && rh_ov) {
+                    CaptureStop();
+                    clicked_field = true;
+                    if (!kBindDefs[i].key_fixed) BindAssign(i, 0, kBindDefs[i].key);
+                    if (!kBindDefs[i].pad_fixed) BindAssign(i, 1, kBindDefs[i].pad);
+                }
+            }
+            if (i + 1 < kBCount) UiLine(dl, x0 + 0.7f * u, y + rh, x1 - 0.7f * u, y + rh, sep, 1.5f);
+            y += rh;
+        }
+    }
+    if (click && !clicked_field && g_cap_row >= 0) CaptureStop();   // clic ailleurs : annule
+    const Point sz{W, h};
+    reinterpret_cast<void (*)(const Point*)>(g_base + B.dummy)(&sz);
+}
+
+// Sections du jeu dessinees a cette image : appel de "{0} controls" (B.ctl_count_site), fait seulement
+// pour une section affichee par le filtre AFFICHAGE ; son numero est dans la boucle (pile du jeu).
+using CtlCountFn = void* (*)(void*, int, const char*, const char*, int);
+CtlCountFn ctl_count_chain = nullptr;
+uint32_t g_ctl_sections = 0;   // bits des sections vues depuis le dernier bas de page
+void* CtlCountHook(void* out, int n, const char* one, const char* many, int n2)
+{
+    __try {
+        const auto* rsp = static_cast<const uint8_t*>(_AddressOfReturnAddress()) + 8;   // pile de l'appelant
+        const uint64_t idx = *reinterpret_cast<const uint64_t*>(rsp + B.ctl_section_index);
+        if (idx < 32) g_ctl_sections |= 1u << idx;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {}
+    return ctl_count_chain(out, n, one, many, n2);
+}
+
+void CtlFooterHook(void* a, void* b, void* c, void* d)
+{
+    static uint32_t last = ~0u;
+    if (g_ctl_sections != last) {
+        Log(DT_LOG_INFO, "page Commandes : sections affichees %03X", g_ctl_sections);
+        last = g_ctl_sections;
+    }
+    // DRONE suit MODE PHOTO : affichee avec "tout" et "a pied", pas pour un engin.
+    const bool show = !ctl_count_chain || (g_ctl_sections & (1u << B.ctl_photo_section));
+    g_ctl_sections = 0;
+    if (show) {
+        __try { DrawDroneControls(); } __except (EXCEPTION_EXECUTE_HANDLER) {}
+    }
+    ctl_footer_chain(a, b, c, d);
+}
+
 bool Start()
 {
     Log(DT_LOG_INFO, "adresses du build %s", B.id);
@@ -1224,6 +1700,9 @@ bool Start()
 
     g_cam_hooked = Hook(B.play_cam_site, B.play_cam_update, &PlayCamHook, &play_cam_chain, "camera de la partie");
     Hook(B.look_at_site, B.look_at, &LookAtHook, &look_at_chain, "vue de l'appareil leve");
+    if (B.ctl_footer_site) Hook(B.ctl_footer_site, B.ctl_footer, &CtlFooterHook, &ctl_footer_chain, "section DRONE (page Commandes)");
+    if (B.ctl_footer_site && !Hook(B.ctl_count_site, B.ctl_count, &CtlCountHook, &ctl_count_chain, "sections de la page Commandes"))
+        ctl_count_chain = nullptr;   // sans elle : DRONE toujours affichee
 
     // Panneau : toutes les accroches doivent passer, sinon on garde la fenetre de secours.
     bool ok;
@@ -1251,6 +1730,18 @@ void CommonInit(const char* mod_dir)
     OpenOwnLog(mod_dir);
     QueryPerformanceFrequency(&g_freq);
     LoadGameLanguage();
+    // Affectations dans %APPDATA%\Dirt Town\drone_cam.ini (le loader vide le dossier du mod a chaque zip).
+    char appdata[MAX_PATH];
+    const DWORD n = GetEnvironmentVariableA("APPDATA", appdata, MAX_PATH);
+    if (n && n < MAX_PATH - 40) {
+        char dir[MAX_PATH];
+        _snprintf_s(dir, sizeof(dir), _TRUNCATE, "%s\\Dirt Town", appdata);
+        CreateDirectoryA(dir, nullptr);
+        _snprintf_s(g_ini, sizeof(g_ini), _TRUNCATE, "%s\\drone_cam.ini", dir);
+    }
+    BindsLoad();
+    if (g_ini[0]) g_ctl_open = GetPrivateProfileIntA("menu", "open", 0, g_ini) != 0;
+    UpdateKeyNames();
 }
 
 } // namespace

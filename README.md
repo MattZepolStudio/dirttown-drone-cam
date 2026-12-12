@@ -20,7 +20,7 @@ A camera drone for Dirt Town's camera tool, with realistic flight physics, a sta
 - The camera panel turns into a **DRONE** panel in the game's own style. It shows altitude, ground level, height above ground and speed. Green status rows show the active mode and fast mode.
 - **Photos from the drone**: RB or P saves what the drone sees, like the game's own camera, into `Pictures\Dirt Town`. The character doesn't move, and a game notification confirms each photo.
 - The drone never goes below the ground.
-- Works with **keyboard and mouse** and with an **Xbox controller**.
+- Works with **keyboard and mouse** and with an **Xbox controller**. Change the drone's keys and buttons in the game's own **Settings → Controls**, in a DRONE section.
 - Text in 14 languages, following the game's language setting.
 
 ### Requirements
@@ -44,6 +44,8 @@ Download the zip that matches your loader from the [Releases](../../releases) pa
 2. To turn it off, put `_` in front of the zip's name, or delete it.
 
 ### Controls
+
+These are the default keys. To change them, open the game's **Settings → Controls** and scroll to the **DRONE** section, after PHOTO MODE. Click a binding, then press a key or a button (or a combination, like L3 + R3). Esc cancels, Delete clears, and the round arrow restores the default. Your keys are saved in `%APPDATA%\Dirt Town\drone_cam.ini`.
 
 Hold the camera (slot 8), then:
 
@@ -75,7 +77,7 @@ While the drone flies, the game doesn't receive the drone's keys and buttons, so
 
 ### Known limits
 
-- Drone movement uses the **default walk-key positions** (WASD on QWERTY, ZQSD on AZERTY), even if you rebound walking in the game's settings.
+- The drone's keys don't follow the game's walking keys: change them in the DRONE section. Sticks and triggers can't be changed. The DRONE section is set with the mouse. It only appears on build 27290801; on 27184849, the keys saved in `drone_cam.ini` still apply.
 - Supports only the game builds listed in Requirements. After a game update, the mod stays off until a new version is released.
 - Multiplayer is untested. The mod only changes your own view, so other players don't need it and don't see a drone. They see your character standing still with the camera.
 
@@ -92,7 +94,7 @@ The game addresses used by the mod (RVAs for builds 27184849 and 27290801) are i
 
 ### Credits
 
-- **RaresKeY**, for the Dirt Town mod loader and SDK. Some addresses (the ImGui render hook and keyboard reading) come from the loader's *ingame-control* mod.
+- **RaresKeY**, for the Dirt Town mod loader and SDK. Some addresses (the ImGui render hook, keyboard reading and drawing functions) come from the loader's *ingame-control* mod.
 - **veilednet**, for Dirt Town Mod Loader and its `HookCall` API. `include/modloader.h` is theirs (MIT, see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
 - Drone Cam by **MattZepolStudio**.
 
@@ -114,7 +116,7 @@ Drone Cam is a fan-made mod. It isn't affiliated with or endorsed by the develop
 - Le panneau de l'appareil photo devient un panneau **DRONE**, dans le style du jeu. Il affiche l'altitude, le niveau du sol, la hauteur au-dessus du sol et la vitesse. Des lignes vertes indiquent le mode actif et le mode rapide.
 - **Photos depuis le drone** : RB ou P enregistre ce que voit le drone, comme l'appareil photo du jeu, dans `Images\Dirt Town`. Le personnage ne bouge pas, et une notification du jeu confirme chaque photo.
 - Le drone ne passe jamais sous le sol.
-- Fonctionne au **clavier et à la souris** et à la **manette Xbox**.
+- Fonctionne au **clavier et à la souris** et à la **manette Xbox**. Les touches et boutons du drone se changent dans **Paramètres → Commandes** du jeu, dans une section DRONE.
 - Textes en 14 langues, selon la langue choisie dans le jeu.
 
 ### Prérequis
@@ -138,6 +140,8 @@ Télécharge le zip qui correspond à ton loader dans les [Releases](../../relea
 2. Pour le désactiver, mets `_` devant le nom du zip, ou supprime-le.
 
 ### Commandes
+
+Voici les touches par défaut. Pour les changer, ouvre **Paramètres → Commandes** dans le jeu et descends jusqu'à la section **DRONE**, après MODE PHOTO. Clique sur une case, puis appuie sur une touche ou un bouton (ou une combinaison, comme L3 + R3). Échap annule, Suppr efface, et la flèche en cercle remet le réglage par défaut. Tes touches sont enregistrées dans `%APPDATA%\Dirt Town\drone_cam.ini`.
 
 Appareil photo en main (emplacement 8), puis :
 
@@ -169,7 +173,7 @@ Pendant le vol, le jeu ne reçoit pas les touches et boutons du drone : le perso
 
 ### Limites connues
 
-- Le drone utilise la **position des touches de marche par défaut** (ZQSD en AZERTY, WASD en QWERTY), même si tu as changé ces touches dans les options du jeu.
+- Les touches du drone ne suivent pas les touches de marche du jeu : change-les dans la section DRONE. Les joysticks et les gâchettes ne se changent pas. La section DRONE se règle à la souris. Elle n'apparaît que sur le build 27290801 ; sur 27184849, les touches enregistrées dans `drone_cam.ini` s'appliquent quand même.
 - Seuls les builds du jeu indiqués dans les prérequis sont pris en charge. Après une mise à jour du jeu, le mod reste désactivé jusqu'à la sortie d'une nouvelle version.
 - Le multijoueur n'a pas été testé. Le mod ne change que ta propre vue : les autres joueurs n'en ont pas besoin et ne voient pas de drone. Ils voient ton personnage immobile, l'appareil photo en main.
 
@@ -186,7 +190,7 @@ Les adresses du jeu utilisées par le mod (RVA pour les builds 27184849 et 27290
 
 ### Crédits
 
-- **RaresKeY**, pour le mod loader Dirt Town et son SDK. Certaines adresses (accroche du rendu ImGui et lecture du clavier) viennent de son mod *ingame-control*.
+- **RaresKeY**, pour le mod loader Dirt Town et son SDK. Certaines adresses (accroche du rendu ImGui, lecture du clavier et fonctions de dessin) viennent de son mod *ingame-control*.
 - **veilednet**, pour Dirt Town Mod Loader et son API `HookCall`. `include/modloader.h` vient de son projet (MIT, voir [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
 - Drone Cam par **MattZepolStudio**.
 

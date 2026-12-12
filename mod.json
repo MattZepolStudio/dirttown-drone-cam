@@ -2,7 +2,7 @@
   "schema": 2,
   "id": "drone-cam",
   "name": "Drone Cam",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "summary": "Camera drone for the camera tool: hold the camera, press F7 or L3+R3 to fly (walk keys + Space/Ctrl, or left stick + LT/RT), same to land. Realistic physics: stabilized camera drone or FPV acro (F3 / View). RB or P takes a photo from the drone with the game camera. Shows altitude and ground height; follows the game language.",
   "steam_app_id": "5275590",
   "steam_build_id": "27290801",

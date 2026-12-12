@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.2
+
+- **Change the drone's keys and buttons in the game's settings.** A new **DRONE** section in *Settings → Controls*, right after PHOTO MODE, in the same style as the game's sections. Click a binding, then press a key or a controller button (or a combination, like L3 + R3). Esc cancels, Delete clears, and the round arrow restores the default. Your choices are saved in `%APPDATA%\Dirt Town\drone_cam.ini`. Like the game's sections, DRONE hides when the SHOWING filter is set to a machine.
+- The DRONE panel of the camera shows your own keys.
+- Fix: the mod could refuse to load ("HookCall … another build of the game?") when both loaders run together through a chain loader. It now hooks on top of the other loader.
+
 ## 1.4.1
 
 - Works with the Dirt Town update of December 2026 (Steam build **27290801**), and still with 27184849.

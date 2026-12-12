@@ -1,7 +1,7 @@
 # Drone Cam for Dirt Town Mod Loader (veilednet) 2.0.3 or later.
 # Uses HookCall only: no events line, loads on the public branch.
 name = "Drone Cam"
-version = "1.4.1"
+version = "1.4.2"
 author = "MattZepolStudio"
 description = "Camera drone for the camera tool: F7 / L3+R3 to fly, F3 / View for stabilized or FPV mode, RB / P for a photo. Steam builds 27290801 and 27184849."
 loader = "2.0"
